@@ -208,6 +208,163 @@ function stripe_plan_from_object(array $object): string
     return 'none';
 }
 
+function stripe_invoice_subscription_id(array $object): string
+{
+    $subscriptionId = stripe_text($object, 'subscription');
+    if ($subscriptionId !== '') {
+        return $subscriptionId;
+    }
+    $parent = $object['parent'] ?? [];
+    $details = is_array($parent) ? ($parent['subscription_details'] ?? []) : [];
+    if (is_array($details)) {
+        $subscriptionId = stripe_text($details, 'subscription');
+    }
+    return $subscriptionId;
+}
+
+function stripe_invoice_price_id(array $object): string
+{
+    $lines = $object['lines']['data'] ?? [];
+    if (!is_array($lines) || !isset($lines[0]) || !is_array($lines[0])) {
+        return '';
+    }
+    $price = $lines[0]['price'] ?? [];
+    if (is_array($price)) {
+        $priceId = stripe_text($price, 'id');
+        if ($priceId !== '') {
+            return $priceId;
+        }
+    }
+    $details = $lines[0]['pricing']['price_details'] ?? [];
+    return is_array($details) ? stripe_text($details, 'price') : '';
+}
+
+function stripe_invoice_plan(PDO $pdo, int $userId, array $object): string
+{
+    $metadataCandidates = [stripe_object_metadata($object)];
+    $subscriptionDetails = $object['subscription_details'] ?? [];
+    if (is_array($subscriptionDetails)) {
+        $metadata = $subscriptionDetails['metadata'] ?? [];
+        if (is_array($metadata)) {
+            $metadataCandidates[] = $metadata;
+        }
+    }
+    $parent = $object['parent'] ?? [];
+    $parentDetails = is_array($parent) ? ($parent['subscription_details'] ?? []) : [];
+    if (is_array($parentDetails)) {
+        $metadata = $parentDetails['metadata'] ?? [];
+        if (is_array($metadata)) {
+            $metadataCandidates[] = $metadata;
+        }
+    }
+    foreach ($metadataCandidates as $metadata) {
+        $plan = stripe_text($metadata, 'plan', stripe_text($metadata, 'offer'));
+        if (in_array($plan, STRIPE_SUBSCRIPTION_PLANS, true)) {
+            return $plan;
+        }
+    }
+
+    $priceId = stripe_invoice_price_id($object);
+    if ($priceId !== '') {
+        $settings = stripe_settings($pdo);
+        $matchingPlans = [];
+        if ($settings['price_atelier'] !== '' && hash_equals((string) $settings['price_atelier'], $priceId)) {
+            $matchingPlans[] = 'atelier';
+        }
+        if ($settings['price_pro'] !== '' && hash_equals((string) $settings['price_pro'], $priceId)) {
+            $matchingPlans[] = 'pro';
+        }
+        if (count($matchingPlans) > 1) {
+            throw new RuntimeException('stripe_subscription_price_ambiguous');
+        }
+        if ($matchingPlans !== []) {
+            return $matchingPlans[0];
+        }
+    }
+
+    $subscriptionId = stripe_invoice_subscription_id($object);
+    if ($subscriptionId !== '') {
+        $stmt = $pdo->prepare('SELECT plan FROM subscriptions WHERE user_id = ? AND stripe_subscription_id = ? ORDER BY id DESC LIMIT 1');
+        $stmt->execute([$userId, $subscriptionId]);
+        $plan = (string) ($stmt->fetchColumn() ?: 'none');
+        if (in_array($plan, STRIPE_SUBSCRIPTION_PLANS, true)) {
+            return $plan;
+        }
+    }
+
+    return 'none';
+}
+
+function stripe_insert_credit_grant_claim(PDO $pdo, int $userId, string $sourceType, string $stripeObjectId, string $plan, int $credits): bool
+{
+    if (db_driver_name($pdo) === 'mysql') {
+        $stmt = $pdo->prepare(
+            'INSERT IGNORE INTO stripe_credit_grants (user_id, source_type, stripe_object_id, plan, credits) VALUES (?, ?, ?, ?, ?)'
+        );
+    } else {
+        $stmt = $pdo->prepare(
+            'INSERT OR IGNORE INTO stripe_credit_grants (user_id, source_type, stripe_object_id, plan, credits) VALUES (?, ?, ?, ?, ?)'
+        );
+    }
+    $stmt->execute([$userId, $sourceType, $stripeObjectId, $plan, $credits]);
+    return $stmt->rowCount() === 1;
+}
+
+function stripe_grant_credits_once(
+    PDO $pdo,
+    int $userId,
+    int $credits,
+    string $sourceType,
+    string $stripeObjectId,
+    string $plan,
+    string $ledgerReason
+): bool {
+    if ($userId <= 0 || $credits <= 0 || $stripeObjectId === '') {
+        throw new InvalidArgumentException('stripe_credit_grant_invalid');
+    }
+
+    $ownsTransaction = !$pdo->inTransaction();
+    if ($ownsTransaction) {
+        $pdo->beginTransaction();
+    }
+    try {
+        $ledger = $pdo->prepare('SELECT id FROM credit_ledger WHERE user_id = ? AND reason = ? AND reference = ? LIMIT 1');
+        $ledger->execute([$userId, $ledgerReason, $stripeObjectId]);
+        if ($ledger->fetchColumn()) {
+            stripe_insert_credit_grant_claim($pdo, $userId, $sourceType, $stripeObjectId, $plan, $credits);
+            if ($ownsTransaction) {
+                $pdo->commit();
+            }
+            return false;
+        }
+
+        if (!stripe_insert_credit_grant_claim($pdo, $userId, $sourceType, $stripeObjectId, $plan, $credits)) {
+            if ($ownsTransaction) {
+                $pdo->commit();
+            }
+            return false;
+        }
+
+        $update = $pdo->prepare('UPDATE users SET credits = credits + ? WHERE id = ?');
+        $update->execute([$credits, $userId]);
+        if ($update->rowCount() !== 1) {
+            throw new RuntimeException('stripe_credit_user_missing');
+        }
+        $pdo->prepare('INSERT INTO credit_ledger (user_id, delta, reason, reference) VALUES (?, ?, ?, ?)')
+            ->execute([$userId, $credits, $ledgerReason, $stripeObjectId]);
+
+        if ($ownsTransaction) {
+            $pdo->commit();
+        }
+        return true;
+    } catch (Throwable $e) {
+        if ($ownsTransaction && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+}
+
 function stripe_upsert_subscription(PDO $pdo, int $userId, array $object): void
 {
     $plan = stripe_plan_from_object($object);
@@ -360,28 +517,59 @@ function stripe_record_invoice(PDO $pdo, int $userId, array $object): void
     }
 }
 
-function stripe_apply_checkout_completed(PDO $pdo, int $userId, array $object): void
+function stripe_apply_checkout_completed(PDO $pdo, int $userId, array $object): int
 {
     $metadata = stripe_object_metadata($object);
     stripe_record_payment($pdo, $userId, $object);
 
+    $subscriptionId = stripe_text($object, 'subscription');
+    $offer = stripe_text($metadata, 'offer');
+    $plan = stripe_text($metadata, 'plan');
     $credits = stripe_int($metadata, 'credits');
-    if ($credits > 0) {
+    $creditsGranted = 0;
+    $isCreditTopUp = $subscriptionId === '' && ($offer === 'credits' || $plan === 'credits');
+    if ($isCreditTopUp && $credits > 0) {
         $reference = stripe_text($object, 'id', 'stripe_checkout');
-        $stmt = $pdo->prepare('SELECT id FROM credit_ledger WHERE user_id = ? AND reason = ? AND reference = ? LIMIT 1');
-        $stmt->execute([$userId, 'stripe_checkout', $reference]);
-        if (!$stmt->fetchColumn()) {
-            $pdo->prepare('UPDATE users SET credits = credits + ? WHERE id = ?')->execute([$credits, $userId]);
-            $pdo->prepare('INSERT INTO credit_ledger (user_id, delta, reason, reference) VALUES (?, ?, ?, ?)')
-                ->execute([$userId, $credits, 'stripe_checkout', $reference]);
+        if (stripe_grant_credits_once($pdo, $userId, $credits, 'checkout', $reference, 'credits', 'stripe_checkout')) {
+            $creditsGranted = $credits;
         }
     }
 
-    if (stripe_text($object, 'subscription') !== '' || stripe_text($metadata, 'plan') !== '' || stripe_text($metadata, 'offer') !== '') {
+    if ($subscriptionId !== '') {
         $subscriptionObject = $object;
-        $subscriptionObject['status'] = stripe_text($object, 'subscription_status', stripe_text($object, 'status', 'active'));
+        $subscriptionObject['status'] = stripe_text($object, 'subscription_status', 'active');
         stripe_upsert_subscription($pdo, $userId, $subscriptionObject);
     }
+    return $creditsGranted;
+}
+
+function stripe_apply_subscription_invoice_credits(PDO $pdo, int $userId, array $object): int
+{
+    $subscriptionId = stripe_invoice_subscription_id($object);
+    if ($subscriptionId === '') {
+        return 0;
+    }
+    $invoiceId = stripe_text($object, 'id');
+    if ($invoiceId === '') {
+        throw new RuntimeException('stripe_invoice_id_missing');
+    }
+    $plan = stripe_invoice_plan($pdo, $userId, $object);
+    if (!in_array($plan, STRIPE_SUBSCRIPTION_PLANS, true)) {
+        throw new RuntimeException('stripe_subscription_plan_missing');
+    }
+    $credits = stripe_plan_credit_quantity($pdo, $plan);
+    if ($credits < 1) {
+        throw new RuntimeException('stripe_plan_credits_missing');
+    }
+    return stripe_grant_credits_once(
+        $pdo,
+        $userId,
+        $credits,
+        'subscription_invoice',
+        $invoiceId,
+        $plan,
+        'stripe_subscription_credits'
+    ) ? $credits : 0;
 }
 
 function stripe_process_event(PDO $pdo, string $type, array $object): array
@@ -393,8 +581,8 @@ function stripe_process_event(PDO $pdo, string $type, array $object): array
     $userId = (int) $user['id'];
 
     if ($type === 'checkout.session.completed') {
-        stripe_apply_checkout_completed($pdo, $userId, $object);
-        return ['status' => 'processed', 'user_id' => $userId];
+        $creditsGranted = stripe_apply_checkout_completed($pdo, $userId, $object);
+        return ['status' => 'processed', 'user_id' => $userId, 'credits_granted' => $creditsGranted];
     }
 
     if (in_array($type, ['customer.subscription.created', 'customer.subscription.updated', 'customer.subscription.deleted'], true)) {
@@ -408,7 +596,10 @@ function stripe_process_event(PDO $pdo, string $type, array $object): array
 
     if (in_array($type, ['invoice.paid', 'invoice.payment_succeeded', 'invoice.payment_failed'], true)) {
         stripe_record_invoice($pdo, $userId, $object);
-        return ['status' => 'processed', 'user_id' => $userId];
+        $creditsGranted = $type === 'invoice.payment_failed'
+            ? 0
+            : stripe_apply_subscription_invoice_credits($pdo, $userId, $object);
+        return ['status' => 'processed', 'user_id' => $userId, 'credits_granted' => $creditsGranted];
     }
 
     return ['status' => 'ignored', 'reason' => 'unsupported_event'];
@@ -424,10 +615,20 @@ function handle_stripe_webhook(): void
         json_response(['ok' => false, 'error' => 'empty_payload'], 400);
         return;
     }
+    if (strlen($raw) > 524288) {
+        stripe_app_log($pdo, 'warning', 'stripe_webhook_payload_too_large', 'Webhook Stripe trop volumineux', ['payload_hash' => $payloadHash], 413);
+        json_response(['ok' => false, 'error' => 'payload_too_large'], 413);
+        return;
+    }
     $settings = stripe_settings($pdo);
     if ($settings['webhook_secret'] !== '') {
         $signature = $_SERVER['HTTP_STRIPE_SIGNATURE'] ?? '';
         if (!stripe_verify_webhook_signature($raw, $signature, $settings['webhook_secret'])) {
+            if (!auth_rate_limit_hit($pdo, 'stripe:webhook:invalid_signature', auth_client_ip(), 60, 300)) {
+                stripe_app_log($pdo, 'security', 'stripe_webhook_failure_rate_limited', 'Echecs webhook Stripe limites', ['payload_hash' => $payloadHash], 429);
+                json_response(['ok' => false, 'error' => 'too_many_requests'], 429);
+                return;
+            }
             $eventId = 'evt_invalid_' . $payloadHash;
             if (function_exists('stripe_event_log')) {
                 stripe_event_log($pdo, $eventId, 'unknown', '', false, 'failed', 'invalid_stripe_signature', $payloadHash);

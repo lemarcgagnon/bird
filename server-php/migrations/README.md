@@ -1,23 +1,59 @@
-# PHP migrations
+# Migrations PHP
 
-Role: versioned schema files for the PHP backend.
+## Rôle
 
-## Files
+Versionner les évolutions du schéma SQLite et nommer le contrat de release que
+le schéma MySQL de `../src/db.php` doit refléter.
 
-- `001_init.sql`: SQLite baseline schema for users, sessions, credits, product-code export authorizations/entitlements, tickets, ticket messages, ticket notifications, app settings, subscriptions, payments, Stripe events, library items/downloads and admin audit data.
-- `002_library.sql`: SQLite schema for private STL/image library items, including descriptions and file metadata, short-lived download authorizations and completed library download records.
-- `003_library_archive.sql`: adds `deleted_at` so library files can be archived without erasing accounting/download history.
+## Pourquoi ce module existe
 
-## Runtime behavior
+Les bases existantes doivent évoluer de manière explicite et reproductible sans
+réécrire leur historique.
 
-- For SQLite, `run_migrations()` applies `*.sql` files alphabetically and records applied names in `schema_migrations`.
-- After SQLite migrations, `ensure_runtime_schema()` adds compatibility columns/tables that were introduced after the baseline.
-- For MySQL, `run_migrations_for_pdo()` calls `ensure_mysql_schema()` in `src/db.php`; it does not execute the SQLite SQL files directly.
+## Ne fait PAS
 
-## Rules
+- N'exécute pas automatiquement les fichiers SQL sur MySQL.
+- Ne remplace pas le gate `NICHOIR_SCHEMA_RELEASE` ni le smoke MySQL.
 
-- Add a new numbered migration for schema changes that should be versioned.
-- Do not rewrite an already-applied migration unless there is an explicit reset/migration decision.
-- Keep constraints and indexes close to the schema definition.
-- Never version `server-php/data/nichoir.sqlite`, dumps or production DB configs.
-- Prefer `NICHOIR_SMTP_PASSWORD`, `NICHOIR_STRIPE_SECRET_KEY`, `NICHOIR_STRIPE_WEBHOOK_SECRET` or private `config/production.php` for secrets.
+## Interface publique
+
+- [`001_init.sql`](001_init.sql) à [`006_legal_consent.sql`](006_legal_consent.sql)
+  : ordre alphabétique appliqué à SQLite et enregistré dans
+  `schema_migrations`.
+- `run_migrations_for_pdo()` : exécute ces fichiers pour SQLite et
+  `ensure_mysql_schema()` pour MySQL.
+- `NICHOIR_SCHEMA_RELEASE` : marqueur vérifié par les requêtes de production.
+
+## Dépendances
+
+- Amont : schéma métier et compatibilité SQLite/MySQL de `../src/db.php`.
+- Aval : installateur, `../bin/migrate.php`, bases locales, MySQL de production
+  et tests de schéma.
+
+## Validation
+
+- Gate de release : `scripts/test-schema-release.sh` depuis la racine.
+- Intégration MySQL : `scripts/test-mysql-schema.sh` avec une base jetable
+  explicitement configurée.
+- Gate complet : `NICHOIR_REQUIRE_BROWSER=1 scripts/test-all.sh`.
+
+## Décisions actées
+
+- Ajouter une migration numérotée au lieu de modifier un fichier appliqué afin
+  de préserver les installations existantes.
+- Maintenir le schéma MySQL dans le code PHP afin de rester compatible avec
+  l'hébergement sans outil de migration externe.
+- Faire échouer la production sur un marqueur absent afin d'imposer la migration
+  avant le basculement de trafic.
+
+## Avant de modifier
+
+- Mettre à jour SQLite, `ensure_mysql_schema()`, le marqueur de release et les
+  assertions MySQL dans le même changement.
+- Tester une base vierge et une base sans marqueur courant.
+
+## Interdits
+
+- Ne jamais réécrire une migration déjà livrée sans décision explicite de reset.
+- Ne pas ajouter de donnée réelle, dump ou secret.
+- Ne pas faire exécuter ces migrations par chaque requête HTTP de production.

@@ -74,7 +74,7 @@ function page_response(string $title, string $body, string $active = '', int $st
     echo '<nav aria-label="' . h(page_t('footer_support', $lang)) . '"><strong>' . h(page_t('footer_support', $lang)) . '</strong><a href="' . h(page_path_with_lang('/contact', $lang)) . '">' . h(page_t('nav_contact', $lang)) . '</a><a href="' . h(page_path_with_lang('/account#account-support', $lang)) . '">' . h(page_t('footer_ticket', $lang)) . '</a></nav>';
     echo '<nav aria-label="' . h(page_t('footer_company', $lang)) . '"><strong>' . h(page_t('footer_company', $lang)) . '</strong><a href="' . h(page_path_with_lang('/about', $lang)) . '">' . h(page_t('nav_about', $lang)) . '</a><a href="' . h(page_path_with_lang('/terms', $lang)) . '">' . h(page_t('footer_terms', $lang)) . '</a><a href="' . h(page_path_with_lang('/legal', $lang)) . '">' . h(page_t('footer_legal', $lang)) . '</a></nav>';
     echo '</footer>';
-    echo '<script>
+    echo '<script nonce="' . h(csp_nonce()) . '">
       (() => {
         const adminPath = ' . json_encode($adminPathForScript, JSON_UNESCAPED_SLASHES) . ';
         const siteHeader = document.querySelector("[data-site-header]");
@@ -122,6 +122,7 @@ function page_response(string $title, string $body, string $active = '', int $st
               const selected = tab.dataset.tabTarget === active;
               tab.classList.toggle("active", selected);
               tab.setAttribute("aria-selected", selected ? "true" : "false");
+              tab.setAttribute("tabindex", selected ? "0" : "-1");
             });
             panels.forEach((panel) => {
               panel.hidden = panel.id !== active;
@@ -138,6 +139,23 @@ function page_response(string $title, string $body, string $active = '', int $st
             activateTabs();
           }
         });
+        document.addEventListener("keydown", (event) => {
+          const current = event.target.closest("[data-tab-target]");
+          const nav = current?.closest("[data-tab-nav]");
+          if (!current || !nav) return;
+          const tabs = Array.from(nav.querySelectorAll("[data-tab-target]"));
+          const index = tabs.indexOf(current);
+          let next = null;
+          if (event.key === "ArrowRight") next = tabs[(index + 1) % tabs.length];
+          if (event.key === "ArrowLeft") next = tabs[(index - 1 + tabs.length) % tabs.length];
+          if (event.key === "Home") next = tabs[0];
+          if (event.key === "End") next = tabs[tabs.length - 1];
+          if (!next) return;
+          event.preventDefault();
+          history.replaceState(null, "", "#" + (next.dataset.tabTarget || ""));
+          activateTabs();
+          next.focus();
+        });
         window.addEventListener("hashchange", activateTabs);
         activateTabs();
 
@@ -150,6 +168,7 @@ function page_response(string $title, string $body, string $active = '', int $st
               const selected = button.dataset.modalTab === target;
               button.classList.toggle("active", selected);
               button.setAttribute("aria-selected", selected ? "true" : "false");
+              button.setAttribute("tabindex", selected ? "0" : "-1");
             });
             panels.forEach((panel) => {
               panel.hidden = panel.dataset.modalPanel !== target;
@@ -157,6 +176,20 @@ function page_response(string $title, string $body, string $active = '', int $st
           };
           buttons.forEach((button) => {
             button.addEventListener("click", () => activateModalTab(button.dataset.modalTab || ""));
+          });
+          nav.addEventListener("keydown", (event) => {
+            const current = event.target.closest("[data-modal-tab]");
+            if (!current) return;
+            const index = buttons.indexOf(current);
+            let next = null;
+            if (event.key === "ArrowRight") next = buttons[(index + 1) % buttons.length];
+            if (event.key === "ArrowLeft") next = buttons[(index - 1 + buttons.length) % buttons.length];
+            if (event.key === "Home") next = buttons[0];
+            if (event.key === "End") next = buttons[buttons.length - 1];
+            if (!next) return;
+            event.preventDefault();
+            activateModalTab(next.dataset.modalTab || "");
+            next.focus();
           });
           const initial = buttons.find((button) => button.classList.contains("active")) || buttons[0];
           if (initial) activateModalTab(initial.dataset.modalTab || "");
@@ -166,12 +199,31 @@ function page_response(string $title, string $body, string $active = '', int $st
         if (modal) {
           const close = modal.querySelector("[data-modal-close]");
           if (close) close.focus();
-        document.addEventListener("keydown", (event) => {
+          document.addEventListener("keydown", (event) => {
             if (event.key === "Escape" && modal.dataset.closeUrl) {
               window.location.href = modal.dataset.closeUrl;
+              return;
+            }
+            if (event.key !== "Tab") return;
+            const focusable = Array.from(modal.querySelectorAll("button, [href], input, select, textarea, [tabindex]:not([tabindex=\"-1\"])")).filter((item) => !item.disabled && !item.hidden);
+            if (!focusable.length) return;
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (event.shiftKey && document.activeElement === first) {
+              event.preventDefault();
+              last.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+              event.preventDefault();
+              first.focus();
             }
           });
         }
+
+        document.querySelectorAll(".table-wrap").forEach((wrap, index) => {
+          wrap.setAttribute("role", "region");
+          wrap.setAttribute("tabindex", "0");
+          if (!wrap.hasAttribute("aria-label")) wrap.setAttribute("aria-label", `Scrollable data table ${index + 1}`);
+        });
 
         const welcomeBirdStorageKey = "nichoir_welcome_bird_played_v1";
         const welcomeBirdAudioSrc = "/assets/bird-chirp.mp3";

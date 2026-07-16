@@ -88,6 +88,8 @@ function app_apply_runtime_security(): void
     error_reporting(E_ALL);
     ini_set('log_errors', '1');
     ini_set('display_errors', app_config_value('NICHOIR_DEBUG') === '1' ? '1' : '0');
+    $maxSeconds = max(5, min(120, (int) app_config_value('NICHOIR_MAX_REQUEST_SECONDS', '30')));
+    ini_set('max_execution_time', (string) $maxSeconds);
 }
 
 function app_is_https(): bool
@@ -105,7 +107,7 @@ function app_secure_session_start(): void
     session_set_cookie_params([
         'lifetime' => 0,
         'path' => '/',
-        'secure' => app_is_https(),
+        'secure' => app_environment() === 'production' ? true : app_is_https(),
         'httponly' => true,
         'samesite' => 'Lax',
     ]);

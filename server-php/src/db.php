@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+const NICHOIR_SCHEMA_RELEASE = 'release:2026-07-15.2';
+
 function db_path(): string
 {
     $config = db_config();
@@ -243,6 +245,7 @@ function run_migrations_for_pdo(PDO $pdo): void
 {
     if (db_driver_name($pdo) === 'mysql') {
         ensure_mysql_schema($pdo);
+        record_schema_release($pdo);
         return;
     }
 
@@ -276,11 +279,40 @@ function run_migrations_for_pdo(PDO $pdo): void
         }
     }
     ensure_runtime_schema($pdo);
+    record_schema_release($pdo);
 }
 
 function run_migrations(): void
 {
     run_migrations_for_pdo(db());
+}
+
+function record_schema_release(PDO $pdo): void
+{
+    $seen = $pdo->prepare('SELECT 1 FROM schema_migrations WHERE migration = ?');
+    $seen->execute([NICHOIR_SCHEMA_RELEASE]);
+    if ($seen->fetchColumn()) {
+        return;
+    }
+    $pdo->prepare('INSERT INTO schema_migrations (migration) VALUES (?)')
+        ->execute([NICHOIR_SCHEMA_RELEASE]);
+}
+
+function schema_require_current(PDO $pdo): void
+{
+    try {
+        $stmt = $pdo->prepare('SELECT 1 FROM schema_migrations WHERE migration = ?');
+        $stmt->execute([NICHOIR_SCHEMA_RELEASE]);
+        if ($stmt->fetchColumn()) {
+            return;
+        }
+    } catch (Throwable) {
+        // The same operator-facing error covers a missing migration table.
+    }
+    throw new RuntimeException(
+        'Database schema is not current for ' . NICHOIR_SCHEMA_RELEASE
+        . '. Run the packaged migration command before serving traffic.'
+    );
 }
 
 function table_has_column(PDO $pdo, string $table, string $column): bool
@@ -399,6 +431,9 @@ function ensure_runtime_schema(PDO $pdo): void
     if (!table_has_column($pdo, 'users', 'status')) {
         $pdo->exec("ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'active'");
     }
+    if (!table_has_column($pdo, 'users', 'pending_email')) {
+        $pdo->exec("ALTER TABLE users ADD COLUMN pending_email TEXT NOT NULL DEFAULT ''");
+    }
     if (!table_has_column($pdo, 'users', 'email_verified_at')) {
         $pdo->exec("ALTER TABLE users ADD COLUMN email_verified_at TEXT");
     }
@@ -419,6 +454,10 @@ function ensure_runtime_schema(PDO $pdo): void
     }
     if (!table_has_column($pdo, 'users', 'stripe_customer_id')) {
         $pdo->exec("ALTER TABLE users ADD COLUMN stripe_customer_id TEXT NOT NULL DEFAULT ''");
+    }
+    if (table_has_column($pdo, 'sessions', 'id') && !table_has_column($pdo, 'sessions', 'last_seen_at')) {
+        $pdo->exec('ALTER TABLE sessions ADD COLUMN last_seen_at TEXT');
+        $pdo->exec("UPDATE sessions SET last_seen_at = COALESCE(created_at, CURRENT_TIMESTAMP) WHERE last_seen_at IS NULL OR last_seen_at = ''");
     }
     if (table_has_column($pdo, 'export_authorizations', 'id')) {
         if (!table_has_column($pdo, 'export_authorizations', 'app_id')) {
@@ -625,6 +664,19 @@ function ensure_runtime_schema(PDO $pdo): void
         )"
     );
     $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS stripe_credit_grants (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            source_type TEXT NOT NULL,
+            stripe_object_id TEXT NOT NULL,
+            plan TEXT NOT NULL DEFAULT '',
+            credits INTEGER NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(source_type, stripe_object_id),
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        )"
+    );
+    $pdo->exec(
         "CREATE TABLE IF NOT EXISTS admin_audit_log (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             admin_key_hash TEXT NOT NULL DEFAULT '',
@@ -675,6 +727,16 @@ function ensure_runtime_schema(PDO $pdo): void
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )"
     );
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS legal_consents (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            policy_version TEXT NOT NULL,
+            document_set TEXT NOT NULL DEFAULT 'terms_privacy',
+            accepted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        )"
+    );
 
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id)');
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_export_authorizations_app_id ON export_authorizations(app_id)');
@@ -687,12 +749,14 @@ function ensure_runtime_schema(PDO $pdo): void
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_payments_user_id ON payments(user_id)');
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_payments_checkout_session_id ON payments(stripe_checkout_session_id)');
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_payments_invoice_id ON payments(stripe_invoice_id)');
+    $pdo->exec('CREATE INDEX IF NOT EXISTS idx_stripe_credit_grants_user_id ON stripe_credit_grants(user_id)');
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_tickets_user_id ON tickets(user_id)');
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_tickets_status_updated_at ON tickets(status, updated_at)');
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_ticket_messages_ticket_id ON ticket_messages(ticket_id)');
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_ticket_messages_user_id ON ticket_messages(user_id)');
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_ticket_notifications_ticket_id ON ticket_notifications(ticket_id)');
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_ticket_notifications_user_id ON ticket_notifications(user_id)');
+    $pdo->exec('CREATE INDEX IF NOT EXISTS idx_legal_consents_user_id ON legal_consents(user_id)');
 }
 
 function mysql_add_column_if_missing(PDO $pdo, string $table, string $column, string $definition): void
@@ -771,6 +835,7 @@ function ensure_mysql_schema(PDO $pdo): void
     $pdo->exec('CREATE TABLE IF NOT EXISTS users (
         id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         email VARCHAR(254) NOT NULL UNIQUE,
+        pending_email VARCHAR(254) NOT NULL DEFAULT \'\',
         password_hash VARCHAR(255) NOT NULL,
         display_name VARCHAR(120) NOT NULL DEFAULT \'\',
         credits INT NOT NULL DEFAULT 10,
@@ -861,6 +926,7 @@ function ensure_mysql_schema(PDO $pdo): void
         user_id INT UNSIGNED NOT NULL,
         token_hash VARCHAR(128) NOT NULL UNIQUE,
         expires_at DATETIME NOT NULL,
+        last_seen_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         INDEX idx_sessions_user_id (user_id),
         CONSTRAINT fk_sessions_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -1013,6 +1079,18 @@ function ensure_mysql_schema(PDO $pdo): void
         created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         processed_at DATETIME NULL
     )' . $tableOptions);
+    $pdo->exec('CREATE TABLE IF NOT EXISTS stripe_credit_grants (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        user_id INT UNSIGNED NOT NULL,
+        source_type VARCHAR(32) NOT NULL,
+        stripe_object_id VARCHAR(255) NOT NULL,
+        plan VARCHAR(32) NOT NULL DEFAULT \'\',
+        credits INT NOT NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uniq_stripe_credit_grants_source (source_type, stripe_object_id),
+        INDEX idx_stripe_credit_grants_user_id (user_id),
+        CONSTRAINT fk_stripe_credit_grants_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    )' . $tableOptions);
     $pdo->exec('CREATE TABLE IF NOT EXISTS tickets (
         id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         user_id INT UNSIGNED NOT NULL,
@@ -1061,6 +1139,15 @@ function ensure_mysql_schema(PDO $pdo): void
         `value` MEDIUMTEXT NOT NULL,
         updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     )' . $tableOptions);
+    $pdo->exec('CREATE TABLE IF NOT EXISTS legal_consents (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        user_id INT UNSIGNED NOT NULL,
+        policy_version VARCHAR(120) NOT NULL,
+        document_set VARCHAR(64) NOT NULL DEFAULT \'terms_privacy\',
+        accepted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_legal_consents_user_id (user_id),
+        CONSTRAINT fk_legal_consents_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    )' . $tableOptions);
     $pdo->exec('CREATE TABLE IF NOT EXISTS admin_audit_log (
         id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         admin_key_hash VARCHAR(128) NOT NULL DEFAULT \'\',
@@ -1073,6 +1160,7 @@ function ensure_mysql_schema(PDO $pdo): void
     )' . $tableOptions);
 
     mysql_add_column_if_missing($pdo, 'users', 'status', 'status VARCHAR(32) NOT NULL DEFAULT \'active\'');
+    mysql_add_column_if_missing($pdo, 'users', 'pending_email', 'pending_email VARCHAR(254) NOT NULL DEFAULT \'\' AFTER email');
     mysql_add_column_if_missing($pdo, 'users', 'email_verified_at', 'email_verified_at DATETIME NULL');
     mysql_add_column_if_missing($pdo, 'users', 'email_verification_code_hash', 'email_verification_code_hash VARCHAR(128) NOT NULL DEFAULT \'\'');
     mysql_add_column_if_missing($pdo, 'users', 'email_verification_expires_at', 'email_verification_expires_at DATETIME NULL');
@@ -1080,6 +1168,7 @@ function ensure_mysql_schema(PDO $pdo): void
     mysql_add_column_if_missing($pdo, 'users', 'email_verification_attempts', 'email_verification_attempts INT NOT NULL DEFAULT 0');
     mysql_add_column_if_missing($pdo, 'users', 'email_verification_blocked_until', 'email_verification_blocked_until DATETIME NULL');
     mysql_add_column_if_missing($pdo, 'users', 'stripe_customer_id', 'stripe_customer_id VARCHAR(255) NOT NULL DEFAULT \'\'');
+    mysql_add_column_if_missing($pdo, 'sessions', 'last_seen_at', 'last_seen_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP AFTER expires_at');
     mysql_add_column_if_missing($pdo, 'export_authorizations', 'app_id', 'app_id VARCHAR(64) NOT NULL DEFAULT \'nichoir\' AFTER user_id');
     mysql_add_column_if_missing($pdo, 'export_authorizations', 'product_code', 'product_code VARCHAR(80) NOT NULL DEFAULT \'\' AFTER app_id');
     mysql_add_column_if_missing($pdo, 'export_authorizations', 'export_fingerprint', 'export_fingerprint CHAR(64) NOT NULL DEFAULT \'\' AFTER export_type');
@@ -1145,12 +1234,14 @@ function ensure_mysql_schema(PDO $pdo): void
     mysql_add_index_if_missing($pdo, 'payments', 'idx_payments_user_id', '(user_id)');
     mysql_add_index_if_missing($pdo, 'payments', 'idx_payments_checkout_session_id', '(stripe_checkout_session_id)');
     mysql_add_index_if_missing($pdo, 'payments', 'idx_payments_invoice_id', '(stripe_invoice_id)');
+    mysql_add_index_if_missing($pdo, 'sessions', 'idx_sessions_last_seen_at', '(last_seen_at)');
     mysql_add_index_if_missing($pdo, 'tickets', 'idx_tickets_user_id', '(user_id)');
     mysql_add_index_if_missing($pdo, 'tickets', 'idx_tickets_status_updated_at', '(status, updated_at)');
     mysql_add_index_if_missing($pdo, 'ticket_messages', 'idx_ticket_messages_ticket_id', '(ticket_id)');
     mysql_add_index_if_missing($pdo, 'ticket_messages', 'idx_ticket_messages_user_id', '(user_id)');
     mysql_add_index_if_missing($pdo, 'ticket_notifications', 'idx_ticket_notifications_ticket_id', '(ticket_id)');
     mysql_add_index_if_missing($pdo, 'ticket_notifications', 'idx_ticket_notifications_user_id', '(user_id)');
+    mysql_add_index_if_missing($pdo, 'legal_consents', 'idx_legal_consents_user_id', '(user_id)');
 }
 
 function db_test_config(array $config, bool $initialize = false): void

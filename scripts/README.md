@@ -1,37 +1,86 @@
-# Scripts
+# Scripts de validation et d'opérations
 
-Local validation and packaging scripts. They are not runtime production entry points.
+## Rôle
 
-## Files
+Fournir les commandes canoniques de test, packaging, release, staging,
+sauvegarde et restauration du produit.
 
-- `mesh-smoke.mjs`: loads `wasm/pkg`, generates several presets, validates binary STL sizes, imported STL decor handling, wall-mount receiver output, ZIP entries, OBJ output, mesh report values and topology. It fails on open edges for the full house, fails on open/non-manifold edges for every ZIP part, and allows only known over-shared assembly-contact edges on the combined `house.stl`.
-- `build-cpanel-artifact.sh`: creates a local `public_html/` + `nichoir_private/` artifact for Namecheap/cPanel by allowlist. It includes PHP runtime files, SQL migration files, prebuilt browser assets, `wasm/pkg` runtime files and local Three.js from `app/vendor/`.
+## Pourquoi ce module existe
 
-## Usage
+Une release cPanel doit être vérifiable avec les mêmes contrats en local et en
+CI, sans procédure implicite ni manipulation directe des données.
 
-Run the mesh smoke test after Rust geometry/export changes and after rebuilding `wasm/pkg`:
+## Ne fait PAS
 
-```bash
-node scripts/mesh-smoke.mjs
-```
+- Ne remplace pas les preuves externes SMTP, Stripe, TLS, monitoring ou revue
+  légale.
+- Ne contient pas le runtime PHP packagé; seules les commandes allowlistées de
+  `server-php/bin/` entrent dans l'artefact privé.
 
-Build a cPanel artifact:
+## Interface publique
 
-```bash
-scripts/build-cpanel-artifact.sh /tmp/nichoir-cpanel-artifact
-```
+- [`test-all.sh`](test-all.sh) : gate local en 12 étapes, utilisé par la CI.
+- `test-auth-security.sh`, `test-stripe-plan-credits.sh`,
+  `test-library-preview-security.sh`, `test-security-controls.sh`,
+  `test-retention-cleanup.sh`, `test-schema-release.sh` et
+  `test-accessibility-mobile.sh` : contrats ciblés.
+- [`test-cpanel-artifact-http.sh`](test-cpanel-artifact-http.sh) : artefact,
+  routes, MIME, secrets et Chromium desktop/320 px.
+- [`test-mysql-schema.sh`](test-mysql-schema.sh) et
+  [`test-backup-restore-mysql.sh`](test-backup-restore-mysql.sh) : intégrations
+  MySQL qui exigent des variables de base jetable.
+- [`build-cpanel-artifact.sh`](build-cpanel-artifact.sh) : builder allowlist.
+- [`release-check.sh`](release-check.sh) : tests, artefact et manifeste SHA-256.
+- [`verify-staging.sh`](verify-staging.sh) : vérification réseau explicite d'un
+  origin HTTPS production/MySQL.
+- [`backup-production.sh`](backup-production.sh) et
+  [`restore-production.sh`](restore-production.sh) : dump/archive checksummés et
+  restauration uniquement vers des cibles vides.
 
-The artifact script refuses to overwrite an existing output path. Remove the old artifact yourself or choose a new directory.
+## Fichiers repères
 
-The script fails if README files, Markdown docs, `docs/`, `documentation/`, installer files, dev scripts, test folders, `.git`, `.github`, `.env`, real `production.php`, SQLite/DB files, generated config locks, logs, demo/dev login strings or CDN Three.js references are present in the generated artifact.
+- [`mesh-smoke.mjs`](mesh-smoke.mjs) : topologie et exports WASM.
+- [`test-all.sh`](test-all.sh) : ordre officiel des contrôles locaux.
+- [`../.github/workflows/release-gates.yml`](../.github/workflows/release-gates.yml)
+  : consommation CI de ces commandes.
 
-The generated cPanel wrapper defaults to production. Without private MySQL/MariaDB config, `/api/health` should fail closed with `configuration_error`; with valid config, it should return `env=production` and `db_driver=mysql`.
+## Dépendances
 
-If decoration clipping or imported STL handling changes, the smoke test should keep proving that exported `deco_*` ZIP entries are watertight. A decor that cannot remain watertight after clipping should be absent from the export rather than emitted with open or non-manifold edges.
+- Amont : PHP, Node, Rust, `wasm-pack`, Chromium, curl et outils MySQL selon la
+  commande.
+- Aval : développeurs, GitHub Actions, artefacts cPanel, runbook release et
+  preuve staging.
 
-## Rules
+## Validation
 
-- Keep scripts deterministic and network-free.
-- Do not make scripts depend on local secrets.
-- Do not copy repository documentation, installer files, dev scripts, tests, Rust source, `.git`, DB files, logs, archives or secrets into the cPanel artifact.
-- Rebuild WASM before running `mesh-smoke.mjs` if `wasm/src/lib.rs` changed.
+- Gate canonique : `NICHOIR_REQUIRE_BROWSER=1 scripts/test-all.sh`.
+- Syntaxe des wrappers :
+  `while IFS= read -r f; do bash -n "$f"; done < <(find scripts -maxdepth 1 -name '*.sh' -type f -print)`.
+- Géométrie ciblée : `(cd wasm && wasm-pack build --target web)` puis
+  `node scripts/mesh-smoke.mjs`.
+
+## Décisions actées
+
+- Utiliser des DB et dossiers `mktemp` pour les tests locaux afin de préserver
+  toute donnée persistante.
+- Exiger un navigateur en CI afin que le packaging soit validé au runtime, pas
+  seulement par présence de fichiers.
+- Refuser l'écrasement d'un artefact ou d'une cible restore non vide afin de
+  rendre les opérations destructives explicites.
+- Autoriser le réseau seulement dans les scripts nommés staging/MySQL/backup
+  afin que la suite locale reste indépendante d'Internet.
+
+## Avant de modifier
+
+- Conserver le même contrat entre wrapper, fichier `tests/` et workflow CI.
+- Vérifier que tout cleanup reste limité à son `mktemp` ou à des noms de DB
+  explicitement fournis.
+- Mettre à jour le runbook si une commande opérateur change.
+
+## Interdits
+
+- Ne jamais embarquer docs, tests, `.git`, secrets, DB, dumps, logs ou fichiers
+  clients dans l'artefact.
+- Ne pas utiliser une base production pour un smoke ou restore drill.
+- Ne pas rendre un test réseau silencieusement optionnel en CI.
+- Ne pas contourner une validation échouée pour produire une release.

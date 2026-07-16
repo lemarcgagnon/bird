@@ -1,57 +1,92 @@
-# PHP source modules
+# Modules PHP runtime
 
-This folder contains the backend code included by `server-php/public/index.php`. The code is procedural PHP loaded into one namespace, but most page/admin concerns have been split out of the old large `pages.php`.
+## Rôle
 
-## Modules
+Implémenter les domaines chargés par le front controller dans un namespace PHP
+procédural partagé.
 
-- `helpers.php`: escaping, private config loading, runtime error display policy, secure session cookie setup and money formatting.
-- `db.php`: SQLite/MySQL config resolution, PDO creation, migration/schema creation, settings persistence, local DB config helpers and install lock helpers.
-- `logger.php`: request IDs, hashed IP/email values, app logs, audit logs, Stripe event logs, slow request logging and fatal shutdown logging.
-- `auth.php`: account session cookie creation/deletion, legacy bearer-token fallback, current-user lookup, public user projection, activation codes, auth rate limits, email quotas and client IP helper.
-- `credits.php`: export product catalog, file-format mapping, product credit costs, WASM app registry, fingerprint normalization, repeat-entitlement helpers and positive-partial-balance bonus calculation.
-- `library.php`: private decor library storage helpers for STL/images, public item projection, admin upload/update/delete helpers, configurable STL/image upload limits, configurable storage/mirror directories and short-lived library download authorization helpers.
-- `mail.php`: SMTP settings, header sanitization, raw SMTP sending, activation email support, contact email support and ticket notification queue/send helpers.
-- `stripe.php`: Stripe settings, API request helper, Checkout session creation, billing portal creation and webhook signature verification.
-- `stripe_webhook.php`: Stripe event idempotence, event logs, checkout completion handling, invoice/payment sync and subscription sync.
-- `response.php`: JSON response helper, JSON payload size limit, required-field helper and base HTTP security headers.
-- `i18n.php`: public/account translation tables, language detection, language-aware URLs and local dev app URL helper.
-- `layout.php`: shared PHP page shell, header/nav/footer, language switcher and shared tab/modal inline JavaScript (including first-visit landing chime startup + localStorage marker handling).
-- `public_pages.php`: landing, pricing, about, contact, terms and legal page renderers.
-- `contact.php`: contact CSRF helpers and `handle_contact_post()`.
-- `account_pages.php`: account page renderer and account inline JavaScript.
-- `admin_core.php`: configurable admin path, admin session auth, admin CSRF, redirect helpers and admin summary helpers.
-- `admin_helpers.php`: admin option rendering, validation helpers, entity loaders, ticket notification creation and audit helper.
-- `admin_actions.php`: admin POST handlers for login/logout, users, credits, subscriptions, tickets, SMTP, DB, Stripe and credit policy.
-- `admin_exports.php`: admin database export scopes and CSV/XLS/JSON download handling.
-- `admin_pages.php`: admin login page and back-office page rendering.
-- `pages.php`: compatibility include that requires the page/admin/contact/layout/helper modules and defines shared constants.
+## Pourquoi ce module existe
 
-## Important coupling
+Il sépare base, identité, crédits, pages, bibliothèque, courrier, Stripe,
+administration et observabilité sans imposer un framework non disponible sur
+l'hébergement cible.
 
-- `public/index.php` includes all modules directly and dispatches routes procedurally.
-- `pages.php` no longer owns rendering logic, but callers still include it for the extracted modules and constants.
-- DB settings can come from defaults, `server-php/data/db-config.php`, environment variables or private `config/production.php`.
-- SQLite is local/development only. When `NICHOIR_ENV=production`, `db.php` requires `NICHOIR_DB_DRIVER=mysql` and complete MySQL/MariaDB connection values.
-- Invalid DB drivers are rejected; they are not normalized back to SQLite.
-- Stripe, SMTP, credit policy and support email settings are stored through `setting_get()` / `setting_set()` unless env/private config overrides them.
+## Ne fait PAS
 
-## Invariants
+- Ne route pas directement les requêtes; le dispatch reste dans
+  `../public/index.php`.
+- Ne contient pas les assets publics ni les données runtime.
+- Ne génère pas les fichiers de fabrication WASM.
 
-- Credit policy belongs in `credits.php`; do not reintroduce per-product hardcoded billing truth in routes, JavaScript, WASM or UI copy.
-- Client debit flows must write `credit_ledger` rows and app/audit logs.
-- `/api/exports/consume` must atomically claim an authorization before debit or admin completion. Client authorizations live in the database; admin zero-cost authorizations live in PHP session and must still be one-shot.
-- `/api/library/download` is the debit point for library STL/image files. Authorizing a library download alone must not consume credits, library originals must remain outside the public web root, and public previews must stay controlled through PHP thumbnail/preview routes.
-- Contact handling must keep CSRF, honeypot, rate limit, input limits, SMTP failure handling and flash messages.
-- Stripe secrets and SMTP passwords should prefer environment variables or private config in production.
-- Admin write actions require a logged-in PHP session and CSRF; keep them auditable.
-- `NICHOIR_ADMIN_PATH` owns the back-office path and defaults to `/gestion-nichoir`; do not reintroduce `/admin` or `/administration` as live routes.
-- Keep the configured admin path out of public HTML/JavaScript; render it only in admin page responses.
-- Public page text should go through `i18n.php`; admin pages are currently French-only.
+## Interface publique
 
-## Planned cleanup
+- `db()` / `run_migrations_for_pdo()` / `schema_require_current()` : connexion,
+  évolution explicite et gate de release.
+- `current_user()` / `require_user()` / `admin_logged_in()` : identité vérifiée
+  consommée par les routes protégées.
+- Catalogue de `credits.php` : apps, produits, coûts, formats et entitlements.
+- `page_response()` / `json_response()` : sorties HTML/JSON et headers de
+  sécurité.
+- Helpers Stripe et bibliothèque : opérations appelées par le front controller
+  et les actions admin.
 
-See `../../docs/refactoring-plan.md`.
+## Fichiers repères
 
-Current main cleanup target:
+- [`db.php`](db.php), [`auth.php`](auth.php), [`credits.php`](credits.php) :
+  données, identité et politique commerciale.
+- [`stripe.php`](stripe.php), [`stripe_webhook.php`](stripe_webhook.php) : API
+  Stripe, signature, synchronisation et idempotence.
+- [`library.php`](library.php) : stockage privé, limites, miniatures et
+  autorisations.
+- [`response.php`](response.php), [`layout.php`](layout.php),
+  [`public_pages.php`](public_pages.php), [`account_pages.php`](account_pages.php)
+  : HTTP et rendu.
+- `admin_core.php`, `admin_actions.php`, `admin_pages.php` : sécurité et
+  back-office.
+- [`retention.php`](retention.php) et [`logger.php`](logger.php) : nettoyage,
+  logs et audit.
 
-- Move inline scripts from `layout.php`, `account_pages.php` and `admin_pages.php` into `server-php/public/site.js`, then add and test a stricter CSP.
+## Dépendances
+
+- Amont : PDO SQLite/MySQL, configuration privée/env, SMTP, Stripe et stockage
+  filesystem privé.
+- Aval : `../public/index.php`, commandes `../bin/`, installateur, tests et
+  artefact cPanel.
+
+## Validation
+
+- Syntaxe :
+  `find server-php/src -name '*.php' -type f -print -exec php -l {} \;`.
+- Contrats backend : `scripts/test-auth-security.sh`,
+  `scripts/test-stripe-plan-credits.sh` et
+  `scripts/test-library-preview-security.sh` depuis la racine.
+- Gate transversale : `NICHOIR_REQUIRE_BROWSER=1 scripts/test-all.sh`.
+
+## Décisions actées
+
+- `credits.php` possède la politique de produits afin d'éviter des coûts
+  divergents dans le front controller, JavaScript ou Rust.
+- Les autorisations client sont en base mais les autorisations admin coût zéro
+  restent en session afin de ne pas créer de faux mouvements client.
+- Les scripts PHP inline utilisent un nonce CSP par réponse afin de supprimer
+  `script-src 'unsafe-inline'` sans migration JavaScript risquée.
+- Les logs utilisent des identifiants corrélables et des valeurs hachées afin
+  de diagnostiquer sans conserver les secrets bruts.
+
+## Avant de modifier
+
+- Vérifier les consommateurs procéduraux avant de renommer une fonction ou une
+  constante globale.
+- Maintenir les branches SQLite et MySQL ensemble.
+- Rejouer le test spécialisé du domaine et le gate complet si plusieurs
+  modules sont couplés.
+
+## Interdits
+
+- Ne jamais dupliquer le catalogue produit hors de `credits.php`.
+- Ne pas affaiblir CSRF, rate limits, expiration, revendication atomique ou
+  idempotence pour faire passer un test.
+- Ne pas rendre publique une valeur de configuration privée ou un chemin
+  d'original.
+- Ne pas transformer `pages.php` en nouveau module monolithique; il reste un
+  include de compatibilité.

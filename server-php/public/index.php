@@ -26,8 +26,13 @@ emit_security_headers();
 
 try {
     app_validate_runtime_config();
-    run_migrations();
-    log_register_shutdown(db(), $requestStartedAt);
+    $runtimeDb = db();
+    if (app_is_production()) {
+        schema_require_current($runtimeDb);
+    } else {
+        run_migrations_for_pdo($runtimeDb);
+    }
+    log_register_shutdown($runtimeDb, $requestStartedAt);
 } catch (Throwable $e) {
     error_log('Nichoir bootstrap failed: ' . $e->getMessage());
     $env = 'unknown';
@@ -62,7 +67,7 @@ if ($origin !== '' && in_array($origin, $allowedOrigins, true)) {
     header('Access-Control-Allow-Credentials: true');
     header('Vary: Origin');
 }
-header('Access-Control-Allow-Headers: Authorization, Content-Type');
+header('Access-Control-Allow-Headers: Content-Type');
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
 
 if ($method === 'OPTIONS') {
@@ -130,6 +135,22 @@ if ($method === 'GET' && $path === '/library-preview.js') {
     header('Cache-Control: public, max-age=600');
     header('X-Content-Type-Options: nosniff');
     readfile($previewPath);
+    exit;
+}
+
+if ($method === 'GET' && $path === '/landing-home.css') {
+    $landingCssPath = __DIR__ . '/landing-home.css';
+    if (!is_file($landingCssPath) || !is_readable($landingCssPath)) {
+        http_response_code(404);
+        header('Content-Type: text/plain; charset=utf-8');
+        echo "landing stylesheet not found\n";
+        exit;
+    }
+    header('Content-Type: text/css; charset=utf-8');
+    header('Content-Length: ' . (string) filesize($landingCssPath));
+    header('Cache-Control: public, max-age=600');
+    header('X-Content-Type-Options: nosniff');
+    readfile($landingCssPath);
     exit;
 }
 
@@ -267,6 +288,24 @@ function send_account_activation_email(PDO $pdo, string $email, string $displayN
     );
 }
 
+function account_email_change_body(string $displayName, string $code): string
+{
+    $hello = trim($displayName) !== '' ? 'Bonjour ' . trim($displayName) . ',' : 'Bonjour,';
+    return $hello . "\n\nConfirmez votre nouveau courriel Nichoir avec ce code : " . $code
+        . "\n\nCe code expire dans 24 heures. Votre courriel actuel reste actif tant que ce code n'est pas confirme."
+        . "\n\nSi vous n'avez pas demande ce changement, gardez votre mot de passe actuel et contactez le support.";
+}
+
+function send_account_email_change(PDO $pdo, string $email, string $displayName, string $code): void
+{
+    smtp_send_email(
+        $pdo,
+        $email,
+        'Confirmez votre nouveau courriel Nichoir',
+        account_email_change_body($displayName, $code)
+    );
+}
+
 function auth_activation_response(string $email, int $status = 202): void
 {
     json_response(['ok' => true, 'requires_activation' => true, 'email' => $email], $status);
@@ -312,6 +351,7 @@ if ($method === 'GET' && $path === '/api/health') {
         'env' => $env,
         'db' => $dbOk,
         'db_driver' => $driver,
+        'schema_release' => NICHOIR_SCHEMA_RELEASE,
     ], $ok ? 200 : 500);
     exit;
 }
@@ -402,8 +442,12 @@ if ($method === 'GET' && $path === '/api/library/preview') {
 }
 
 if ($method === 'GET' && $path === '/api/library/stl-preview') {
+    if (!admin_logged_in()) {
+        json_response(['ok' => false, 'error' => 'admin_required'], 403);
+        exit;
+    }
     $itemId = (int) ($_GET['item_id'] ?? 0);
-    $item = $itemId > 0 ? library_find_item(db(), $itemId, !admin_logged_in()) : null;
+    $item = $itemId > 0 ? library_find_item(db(), $itemId, false) : null;
     if ($item === null || !library_is_stl_item($item)) {
         json_response(['ok' => false, 'error' => 'library_stl_preview_not_found'], 404);
         exit;
@@ -421,8 +465,12 @@ if ($method === 'GET' && $path === '/api/library/stl-preview') {
 }
 
 if ($method === 'GET' && $path === '/api/library/stl-original-preview') {
+    if (!admin_logged_in()) {
+        json_response(['ok' => false, 'error' => 'admin_required'], 403);
+        exit;
+    }
     $itemId = (int) ($_GET['item_id'] ?? 0);
-    $item = $itemId > 0 ? library_find_item(db(), $itemId, true) : null;
+    $item = $itemId > 0 ? library_find_item(db(), $itemId, false) : null;
     if ($item === null || !library_is_stl_item($item)) {
         json_response(['ok' => false, 'error' => 'library_stl_not_found'], 404);
         exit;
@@ -681,6 +729,7 @@ if ($method === 'POST' && $path === '/api/exports/quote') {
     }
 
     $user = require_user();
+    api_rate_limit_or_exit(db(), 'export_quote', 'user:' . (int) $user['id'], 120, 60, (int) $user['id']);
     if (($user['status'] ?? 'active') !== 'active') {
         json_response(['ok' => false, 'error' => 'account_suspended'], 403);
         exit;
@@ -961,10 +1010,7 @@ if ($method === 'POST' && $path === '/api/auth/login') {
 }
 
 if ($method === 'POST' && $path === '/api/auth/logout') {
-    $tokens = array_values(array_unique(array_filter([
-        account_session_cookie_token(),
-        bearer_token(),
-    ])));
+    $tokens = array_values(array_unique(array_filter([account_session_cookie_token()])));
     $user = current_user();
     foreach ($tokens as $token) {
         $stmt = db()->prepare('DELETE FROM sessions WHERE token_hash = ?');
@@ -990,36 +1036,188 @@ if ($method === 'POST' && $path === '/api/profile') {
     $data = read_json_body();
     $email = strtolower(trim((string) ($data['email'] ?? $user['email'])));
     $name = trim((string) ($data['display_name'] ?? $user['display_name']));
-    $password = (string) ($data['password'] ?? '');
+    $newPassword = (string) ($data['password'] ?? '');
+    $currentPassword = (string) ($data['current_password'] ?? '');
+    $emailChanged = $email !== (string) $user['email'];
+    $passwordChanged = $newPassword !== '';
     if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 254 || strlen($name) > 120) {
         json_response(['ok' => false, 'error' => 'invalid_profile'], 400);
         exit;
     }
-    if ($password !== '' && !string_length_between($password, 8, 200)) {
+    if ($passwordChanged && !string_length_between($newPassword, 8, 200)) {
         json_response(['ok' => false, 'error' => 'weak_password'], 400);
         exit;
     }
+    if (($emailChanged || $passwordChanged)
+        && ($currentPassword === '' || !password_verify($currentPassword, (string) $user['password_hash']))) {
+        app_log(db(), 'security', 'auth', 'profile_reauthentication_failed', 'Reauthentification profil refusee', ['user_id' => (int) $user['id']], (int) $user['id'], 403);
+        json_response(['ok' => false, 'error' => 'reauthentication_required'], 403);
+        exit;
+    }
     $pdo = db();
+    $code = '';
+    if ($emailChanged) {
+        $existing = $pdo->prepare('SELECT id FROM users WHERE email = ? AND id <> ? LIMIT 1');
+        $existing->execute([$email, (int) $user['id']]);
+        if ($existing->fetchColumn()) {
+            json_response(['ok' => false, 'error' => 'email_exists'], 409);
+            exit;
+        }
+        auth_email_quota_or_exit($pdo, $email);
+        $code = email_verification_code();
+    }
+    $pdo->beginTransaction();
     try {
-        if ($password !== '') {
-            $stmt = $pdo->prepare('UPDATE users SET email = ?, display_name = ?, password_hash = ? WHERE id = ?');
-            $stmt->execute([$email, $name, password_hash($password, PASSWORD_DEFAULT), (int) $user['id']]);
+        $pdo->prepare('UPDATE users SET display_name = ? WHERE id = ?')
+            ->execute([$name, (int) $user['id']]);
+        if ($passwordChanged) {
+            $stmt = $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?');
+            $stmt->execute([password_hash($newPassword, PASSWORD_DEFAULT), (int) $user['id']]);
+            $currentToken = account_session_cookie_token();
+            if ($currentToken === null) {
+                throw new RuntimeException('current_session_missing');
+            }
+            $revokedSessions = revoke_other_account_sessions($pdo, (int) $user['id'], $currentToken);
             app_log($pdo, 'security', 'auth', 'password_changed', 'Mot de passe modifie', ['user_id' => (int) $user['id']], (int) $user['id']);
-            audit_log($pdo, (int) $user['id'], 'client', 'password_changed', 'user', (string) $user['id']);
-        } else {
-            $stmt = $pdo->prepare('UPDATE users SET email = ?, display_name = ? WHERE id = ?');
-            $stmt->execute([$email, $name, (int) $user['id']]);
+            audit_log($pdo, (int) $user['id'], 'client', 'password_changed', 'user', (string) $user['id'], 'success', '', ['revoked_sessions' => $revokedSessions]);
         }
-        if ($email !== (string) $user['email']) {
-            app_log($pdo, 'security', 'auth', 'email_changed', 'Courriel modifie', ['user_id' => (int) $user['id'], 'email_hash' => log_hash_value($email)], (int) $user['id']);
-            audit_log($pdo, (int) $user['id'], 'client', 'email_changed', 'user', (string) $user['id'], 'success', '', ['email_hash' => log_hash_value($email)]);
+        if ($emailChanged) {
+            $pdo->prepare(
+                'UPDATE users
+                 SET pending_email = ?, email_verification_code_hash = ?, email_verification_expires_at = ?,
+                     email_verification_sent_at = ?, email_verification_attempts = 0,
+                     email_verification_blocked_until = NULL
+                 WHERE id = ?'
+            )->execute([
+                $email,
+                token_hash($code),
+                email_verification_timestamp(EMAIL_VERIFICATION_TTL),
+                email_verification_timestamp(),
+                (int) $user['id'],
+            ]);
+            send_account_email_change($pdo, $email, $name, $code);
+            app_log($pdo, 'security', 'auth', 'email_change_verification_sent', 'Verification changement courriel envoyee', ['user_id' => (int) $user['id'], 'email_hash' => log_hash_value($email)], (int) $user['id']);
+            audit_log($pdo, (int) $user['id'], 'client', 'email_change_requested', 'user', (string) $user['id'], 'success', 'pending_verification', ['email_hash' => log_hash_value($email)]);
         }
+        $pdo->commit();
+        $fresh = $pdo->prepare('SELECT * FROM users WHERE id = ?');
+        $fresh->execute([(int) $user['id']]);
+        json_response([
+            'ok' => true,
+            'user' => public_user($fresh->fetch()),
+            'requires_email_verification' => $emailChanged,
+        ]);
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        json_response(['ok' => false, 'error' => 'email_exists'], 409);
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        app_log($pdo, 'error', 'auth', 'profile_update_failed', 'Modification profil refusee', ['user_id' => (int) $user['id'], 'error' => $e->getMessage()], (int) $user['id'], 503);
+        json_response(['ok' => false, 'error' => $emailChanged ? 'email_verification_unavailable' : 'profile_update_failed'], 503);
+    }
+    exit;
+}
+
+if ($method === 'POST' && $path === '/api/profile/verify-email') {
+    $user = require_user();
+    $data = read_json_body();
+    $code = normalize_email_verification_code((string) ($data['code'] ?? ''));
+    $pendingEmail = strtolower(trim((string) ($user['pending_email'] ?? '')));
+    $pdo = db();
+    auth_rate_limit_or_exit($pdo, 'verify_email_change', $pendingEmail);
+    if ($pendingEmail === '' || strlen($code) !== EMAIL_VERIFICATION_CODE_DIGITS || auth_activation_blocked($user)) {
+        json_response(['ok' => false, 'error' => 'email_verification_failed'], 400);
+        exit;
+    }
+    $expiresAt = (string) ($user['email_verification_expires_at'] ?? '');
+    $validHash = (string) ($user['email_verification_code_hash'] ?? '');
+    if ($expiresAt === '' || $expiresAt < email_verification_timestamp()
+        || $validHash === '' || !hash_equals($validHash, token_hash($code))) {
+        auth_record_activation_failure($pdo, $user);
+        app_log($pdo, 'security', 'auth', 'email_change_verification_failed', 'Verification changement courriel refusee', ['user_id' => (int) $user['id']], (int) $user['id'], 400);
+        json_response(['ok' => false, 'error' => 'email_verification_failed'], 400);
+        exit;
+    }
+    try {
+        $pdo->prepare(
+            "UPDATE users
+             SET email = pending_email, pending_email = '', email_verified_at = CURRENT_TIMESTAMP,
+                 email_verification_code_hash = '', email_verification_expires_at = NULL,
+                 email_verification_sent_at = NULL, email_verification_attempts = 0,
+                 email_verification_blocked_until = NULL
+             WHERE id = ?"
+        )->execute([(int) $user['id']]);
+        app_log($pdo, 'security', 'auth', 'email_changed', 'Courriel modifie apres verification', ['user_id' => (int) $user['id'], 'email_hash' => log_hash_value($pendingEmail)], (int) $user['id']);
+        audit_log($pdo, (int) $user['id'], 'client', 'email_changed', 'user', (string) $user['id'], 'success', 'verified', ['email_hash' => log_hash_value($pendingEmail)]);
         $fresh = $pdo->prepare('SELECT * FROM users WHERE id = ?');
         $fresh->execute([(int) $user['id']]);
         json_response(['ok' => true, 'user' => public_user($fresh->fetch())]);
-    } catch (PDOException $e) {
+    } catch (PDOException) {
         json_response(['ok' => false, 'error' => 'email_exists'], 409);
     }
+    exit;
+}
+
+if ($method === 'POST' && $path === '/api/account/deletion-request') {
+    $user = require_user();
+    $data = read_json_body();
+    $password = (string) ($data['current_password'] ?? '');
+    $confirmation = strtoupper(trim((string) ($data['confirmation'] ?? '')));
+    if ($password === '' || !password_verify($password, (string) $user['password_hash'])) {
+        app_log(db(), 'security', 'auth', 'deletion_request_reauthentication_failed', 'Reauthentification suppression refusee', [], (int) $user['id'], 403);
+        json_response(['ok' => false, 'error' => 'reauthentication_required'], 403);
+        exit;
+    }
+    if (!in_array($confirmation, ['DELETE', 'SUPPRIMER'], true)) {
+        json_response(['ok' => false, 'error' => 'invalid_deletion_confirmation'], 400);
+        exit;
+    }
+    $pdo = db();
+    api_rate_limit_or_exit($pdo, 'account_deletion_request', 'user:' . (int) $user['id'], 2, 86400, (int) $user['id']);
+    $subject = '[ACCOUNT_DELETION] Account closure/deletion request';
+    $existing = $pdo->prepare("SELECT id FROM tickets WHERE user_id = ? AND subject = ? AND status = 'open' ORDER BY id DESC LIMIT 1");
+    $existing->execute([(int) $user['id'], $subject]);
+    $existingId = (int) ($existing->fetchColumn() ?: 0);
+    if ($existingId > 0) {
+        json_response(['ok' => true, 'ticket_id' => $existingId, 'existing' => true]);
+        exit;
+    }
+    $notificationId = 0;
+    try {
+        $pdo->beginTransaction();
+        $pdo->prepare('INSERT INTO tickets (user_id, subject, priority) VALUES (?, ?, ?)')
+            ->execute([(int) $user['id'], $subject, 'high']);
+        $ticketId = (int) $pdo->lastInsertId();
+        $message = 'The authenticated account holder requested account closure/deletion. '
+            . 'Verify identity, determine required financial/legal retention, document the decision, '
+            . 'then confirm completion through this ticket.';
+        $pdo->prepare('INSERT INTO ticket_messages (ticket_id, user_id, author_role, body) VALUES (?, ?, ?, ?)')
+            ->execute([$ticketId, (int) $user['id'], 'client', $message]);
+        $notificationId = ticket_notification_create(
+            $pdo,
+            $ticketId,
+            (int) $user['id'],
+            (string) mail_settings($pdo)['support_email'],
+            'Account deletion request #' . $ticketId,
+            "Account: " . (string) $user['email'] . "\nTicket: #" . $ticketId . "\n\n" . $message
+        );
+        audit_log($pdo, (int) $user['id'], 'client', 'account_deletion_requested', 'ticket', (string) $ticketId);
+        app_log($pdo, 'security', 'privacy', 'account_deletion_requested', 'Demande de suppression creee', ['ticket_id' => $ticketId], (int) $user['id']);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        app_log($pdo, 'error', 'privacy', 'account_deletion_request_failed', 'Demande de suppression refusee', ['error' => $e->getMessage()], (int) $user['id'], 500);
+        json_response(['ok' => false, 'error' => 'deletion_request_failed'], 500);
+        exit;
+    }
+    ticket_notification_send($pdo, $notificationId);
+    json_response(['ok' => true, 'ticket_id' => $ticketId, 'existing' => false], 201);
     exit;
 }
 
@@ -1061,9 +1259,30 @@ if ($method === 'POST' && $path === '/api/checkout/stripe-link') {
         json_response(['ok' => false, 'error' => 'invalid_offer'], 400);
         exit;
     }
+    if (($data['legal_consent'] ?? false) !== true) {
+        json_response(['ok' => false, 'error' => 'legal_consent_required'], 400);
+        exit;
+    }
+    $policyVersion = trim(app_config_value('NICHOIR_LEGAL_POLICY_VERSION'));
+    $legalConfiguration = [
+        trim(app_config_value('NICHOIR_LEGAL_BUSINESS_NAME')),
+        trim(app_config_value('NICHOIR_LEGAL_BUSINESS_ADDRESS')),
+        trim(app_config_value('NICHOIR_LEGAL_JURISDICTION')),
+        trim(app_config_value('NICHOIR_PRIVACY_EMAIL')),
+        $policyVersion,
+        trim(app_config_value('NICHOIR_LEGAL_EFFECTIVE_DATE')),
+    ];
+    if (in_array('', $legalConfiguration, true)) {
+        json_response(['ok' => false, 'error' => 'legal_policy_unconfigured'], 503);
+        exit;
+    }
     try {
-        $session = stripe_create_checkout_session(db(), $user, $offer);
-        app_log(db(), 'info', 'stripe', 'checkout_session_created', 'Session Checkout creee', [
+        $pdo = db();
+        $session = stripe_create_checkout_session($pdo, $user, $offer);
+        $pdo->prepare('INSERT INTO legal_consents (user_id, policy_version, document_set) VALUES (?, ?, ?)')
+            ->execute([(int) $user['id'], $policyVersion, 'terms_privacy_purchase']);
+        audit_log($pdo, (int) $user['id'], 'client', 'legal_consent_recorded', 'checkout', (string) ($session['id'] ?? ''), 'success', '', ['policy_version' => $policyVersion, 'offer' => $offer]);
+        app_log($pdo, 'info', 'stripe', 'checkout_session_created', 'Session Checkout creee', [
             'offer' => $offer,
             'session_id' => (string) ($session['id'] ?? ''),
             'mode' => (string) ($session['mode'] ?? ''),
@@ -1157,6 +1376,7 @@ if ($method === 'POST' && $path === '/api/exports/authorize') {
     }
 
     $user = require_user();
+    api_rate_limit_or_exit(db(), 'export_authorize', 'user:' . (int) $user['id'], 30, 60, (int) $user['id']);
     if (($user['status'] ?? 'active') !== 'active') {
         json_response(['ok' => false, 'error' => 'account_suspended'], 403);
         exit;
@@ -1217,6 +1437,7 @@ if ($method === 'POST' && $path === '/api/exports/consume') {
 
     $user = require_user();
     $pdo = db();
+    api_rate_limit_or_exit($pdo, 'export_consume', 'user:' . (int) $user['id'], 60, 60, (int) $user['id']);
     $pdo->beginTransaction();
     try {
         $stmt = $pdo->prepare('SELECT * FROM export_authorizations WHERE auth_token_hash = ? AND user_id = ? AND app_id = ? AND status = ? AND expires_at > ?');
@@ -1313,6 +1534,7 @@ if ($method === 'GET' && preg_match('#^/api/tickets/(\d+)$#', $path, $matches)) 
 
 if ($method === 'POST' && $path === '/api/tickets') {
     $user = require_user();
+    api_rate_limit_or_exit(db(), 'ticket_create', 'user:' . (int) $user['id'], 5, 3600, (int) $user['id']);
     $data = read_json_body();
     require_fields($data, ['subject', 'body']);
     $subject = trim((string) $data['subject']);
@@ -1354,6 +1576,7 @@ if ($method === 'POST' && $path === '/api/tickets') {
 if ($method === 'POST' && preg_match('#^/api/tickets/(\d+)/messages$#', $path, $matches)) {
     $user = require_user();
     $pdo = db();
+    api_rate_limit_or_exit($pdo, 'ticket_reply', 'user:' . (int) $user['id'], 20, 3600, (int) $user['id']);
     $ticket = load_user_ticket($pdo, (int) $matches[1], (int) $user['id']);
     if ($ticket === null) {
         json_response(['ok' => false, 'error' => 'ticket_not_found'], 404);
@@ -1401,6 +1624,7 @@ if ($method === 'POST' && preg_match('#^/api/tickets/(\d+)/messages$#', $path, $
 if ($method === 'POST' && preg_match('#^/api/tickets/(\d+)/status$#', $path, $matches)) {
     $user = require_user();
     $pdo = db();
+    api_rate_limit_or_exit($pdo, 'ticket_status', 'user:' . (int) $user['id'], 30, 3600, (int) $user['id']);
     $ticket = load_user_ticket($pdo, (int) $matches[1], (int) $user['id']);
     if ($ticket === null) {
         json_response(['ok' => false, 'error' => 'ticket_not_found'], 404);

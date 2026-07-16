@@ -647,43 +647,13 @@ export async function renderLibraryStlPreviews(root = document) {
     const itemId = Number(target.dataset.libraryStlPreview || 0);
     if (!itemId || target.dataset.previewRendered === '1') return;
     target.dataset.previewRendered = '1';
-    log('stl_preview_request', { itemId });
-    try {
-      try {
-        const originalUrl = `/api/library/stl-original-preview?item_id=${encodeURIComponent(itemId)}`;
-        const loaded = await loadOriginalStlGeometry(originalUrl, ALL_TRIANGLES);
-        target.replaceChildren();
-        renderGeometry(target, loaded.geometry, {
-          width: Math.max(96, target.clientWidth || 120),
-          height: Math.max(96, target.clientHeight || target.clientWidth || 120),
-          distanceMultiplier: 2.0,
-          showEdges: loaded.triangles.length <= 60000,
-        });
-        log('stl_original_preview_rendered', {
-          itemId,
-          bytes: loaded.bytes.byteLength,
-          triangles: loaded.triangles.length,
-          untouched: true,
-        });
-        return;
-      } catch (originalError) {
-        warn('stl_original_preview_failed_fallback', { itemId, error: originalError.message || String(originalError) });
-      }
-      const response = await fetch(`/api/library/stl-preview?item_id=${encodeURIComponent(itemId)}`, {
-        credentials: 'same-origin',
-      });
-      const payload = await response.json();
-      if (!response.ok || payload.ok === false) throw new Error(payload.error || response.statusText);
-      renderStlPayload(target, payload);
-      log('stl_preview_rendered', {
-        itemId,
-        sampled_triangles: payload.sampled_triangles,
-        bbox: payload.bbox,
-      });
-    } catch (error) {
-      warn('stl_preview_failed', { itemId, error: error.message || String(error) });
-      renderError(target, 'Preview STL indisponible');
-    }
+    const image = document.createElement('img');
+    image.className = 'library-thumbnail';
+    image.src = `/api/library/thumbnail?item_id=${encodeURIComponent(itemId)}`;
+    image.alt = '';
+    image.addEventListener('error', () => renderError(target, 'Preview STL indisponible'), { once: true });
+    target.replaceChildren(image);
+    log('stl_png_preview_rendered', { itemId });
   }));
 }
 
@@ -691,58 +661,17 @@ export async function renderPublicLibraryStlPreview(target, itemId, options = {}
   if (!target || !itemId) return null;
   target.textContent = options.loadingLabel || 'Chargement STL...';
   target.classList.remove('library-stl-viewer-error');
-  log('public_stl_preview_request', { itemId });
-  try {
-    const originalUrl = options.originalUrl || `/api/library/stl-original-preview?item_id=${encodeURIComponent(itemId)}`;
-    if (options.preferOriginal !== false && originalUrl) {
-      try {
-        const loaded = await loadOriginalStlGeometry(originalUrl, ALL_TRIANGLES);
-        target.replaceChildren();
-        const controller = renderGeometry(target, loaded.geometry, {
-          controls: true,
-          width: Math.max(280, target.clientWidth || 360),
-          height: Math.max(280, target.clientHeight || 360),
-          distanceMultiplier: 2.0,
-          showEdges: loaded.triangles.length <= 60000,
-          ...(options.viewerOptions || {}),
-        });
-        log('public_original_stl_preview_rendered', {
-          itemId,
-          source: originalUrl,
-          bytes: loaded.bytes.byteLength,
-          triangles: loaded.triangles.length,
-          untouched: true,
-        });
-        return controller;
-      } catch (originalError) {
-        warn('public_original_stl_preview_failed_fallback', { itemId, error: originalError.message || String(originalError) });
-      }
-    }
-    const detail = options.detail || 'high';
-    const response = await fetch(`/api/library/stl-preview?item_id=${encodeURIComponent(itemId)}&detail=${encodeURIComponent(detail)}`, {
-      credentials: 'same-origin',
-    });
-    const payload = await response.json();
-    if (!response.ok || payload.ok === false) throw new Error(payload.error || response.statusText);
-    target.replaceChildren();
-    const controller = renderStlPayload(target, payload, {
-      controls: true,
-      width: Math.max(280, target.clientWidth || 360),
-      height: Math.max(280, target.clientHeight || 360),
-      distanceMultiplier: 2.0,
-      ...(options.viewerOptions || {}),
-    });
-    log('public_stl_preview_rendered', {
-      itemId,
-      sampled_triangles: payload.sampled_triangles,
-      bbox: payload.bbox,
-    });
-    return controller;
-  } catch (error) {
-    warn('public_stl_preview_failed', { itemId, error: error.message || String(error) });
+  log('public_png_preview_request', { itemId });
+  const image = document.createElement('img');
+  image.className = 'library-user-preview-image';
+  image.src = options.thumbnailUrl || `/api/library/thumbnail?item_id=${encodeURIComponent(itemId)}`;
+  image.alt = options.alt || '';
+  image.addEventListener('error', () => {
     renderError(target, options.errorLabel || 'Preview STL indisponible');
-    return null;
-  }
+  }, { once: true });
+  target.replaceChildren(image);
+  log('public_png_preview_rendered', { itemId });
+  return null;
 }
 
 renderLibraryStlPreviews();

@@ -1,0 +1,77 @@
+name: Release gates
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-gates-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  local-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NICHOIR_REQUIRE_BROWSER: "1"
+    steps:
+      - uses: actions/checkout@v6
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: pdo_sqlite
+          tools: none
+      - name: Run local release contracts
+        run: scripts/test-all.sh
+
+  mysql-production-schema:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root-test-password
+          MYSQL_DATABASE: nichoir_test
+          MYSQL_USER: nichoir_test
+          MYSQL_PASSWORD: nichoir-test-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -u root --password=root-test-password"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      NICHOIR_DB_HOST: 127.0.0.1
+      NICHOIR_DB_PORT: "3306"
+      NICHOIR_DB_NAME: nichoir_test
+      NICHOIR_DB_USER: nichoir_test
+      NICHOIR_DB_PASSWORD: nichoir-test-password
+    steps:
+      - uses: actions/checkout@v6
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: pdo_mysql
+          tools: none
+      - name: Verify production MySQL schema
+        run: scripts/test-mysql-schema.sh
+      - name: Install MySQL client for restore drill
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes default-mysql-client
+      - name: Verify database and library backup/restore
+        env:
+          NICHOIR_DB_USER: root
+          NICHOIR_DB_PASSWORD: root-test-password
+          NICHOIR_BACKUP_SOURCE_DB: nichoir_backup_source
+          NICHOIR_BACKUP_RESTORE_DB: nichoir_backup_restore
+        run: scripts/test-backup-restore-mysql.sh

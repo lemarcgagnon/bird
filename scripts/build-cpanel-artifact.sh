@@ -12,14 +12,19 @@ fi
 PUBLIC="$OUT/public_html"
 PRIVATE="$OUT/nichoir_private"
 
-mkdir -p "$PUBLIC/app/vendor" "$PUBLIC/wasm/pkg"
-mkdir -p "$PRIVATE/server-php/public" "$PRIVATE/server-php/src" "$PRIVATE/server-php/data" "$PRIVATE/server-php/migrations" "$PRIVATE/config" "$PRIVATE/logs"
+mkdir -p "$PUBLIC/app/vendor" "$PUBLIC/assets" "$PUBLIC/wasm/pkg"
+mkdir -p "$PRIVATE/server-php/bin" "$PRIVATE/server-php/public" "$PRIVATE/server-php/src" "$PRIVATE/server-php/data" "$PRIVATE/server-php/migrations" "$PRIVATE/config" "$PRIVATE/logs"
 
 cp "$ROOT/deployment/namecheap/public_html/index.php" "$PUBLIC/index.php"
 cp "$ROOT/deployment/namecheap/public_html/.htaccess" "$PUBLIC/.htaccess"
 cp "$ROOT/server-php/public/site.css" "$PUBLIC/site.css"
+cp "$ROOT/server-php/public/landing-home.css" "$PUBLIC/landing-home.css"
+cp "$ROOT/server-php/public/library-preview.js" "$PUBLIC/library-preview.js"
+cp "$ROOT/app/vendor/three.module.min.js" "$PUBLIC/assets/three.module.min.js"
+cp "$ROOT/server-php/public/assets/bird-chirp.mp3" "$PUBLIC/assets/bird-chirp.mp3"
 
 cp "$ROOT/app/index.html" "$PUBLIC/app/index.html"
+cp "$ROOT/app/bootstrap.js" "$PUBLIC/app/bootstrap.js"
 cp "$ROOT/app/app.js" "$PUBLIC/app/app.js"
 cp "$ROOT/app/style.css" "$PUBLIC/app/style.css"
 cp "$ROOT/app/vendor/three.module.min.js" "$PUBLIC/app/vendor/three.module.min.js"
@@ -28,6 +33,8 @@ cp "$ROOT/wasm/pkg/wasm.js" "$PUBLIC/wasm/pkg/wasm.js"
 cp "$ROOT/wasm/pkg/wasm_bg.wasm" "$PUBLIC/wasm/pkg/wasm_bg.wasm"
 
 cp "$ROOT/server-php/public/index.php" "$PRIVATE/server-php/public/index.php"
+cp "$ROOT/server-php/bin/migrate.php" "$PRIVATE/server-php/bin/migrate.php"
+cp "$ROOT/server-php/bin/run-retention-cleanup.php" "$PRIVATE/server-php/bin/run-retention-cleanup.php"
 for php_file in "$ROOT"/server-php/src/*.php; do
   [ -e "$php_file" ] || continue
   cp "$php_file" "$PRIVATE/server-php/src/"

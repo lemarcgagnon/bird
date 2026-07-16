@@ -10,6 +10,7 @@ require_once __DIR__ . '/i18n.php';
 require_once __DIR__ . '/layout.php';
 require_once __DIR__ . '/library.php';
 require_once __DIR__ . '/mail.php';
+require_once __DIR__ . '/stripe.php';
 
 function render_landing_page(): void
 {
@@ -179,7 +180,23 @@ function render_landing_page(): void
 function render_pricing_page(): void
 {
     $lang = page_lang();
-    $creditPolicy = credit_policy_settings(db());
+    $pdo = db();
+    $creditPolicy = credit_policy_settings($pdo);
+    $offers = stripe_offer_catalog($pdo);
+    $catalogCosts = [];
+    foreach (export_product_catalog_definition() as $product) {
+        if ((bool) ($product['billable'] ?? false) && !(bool) ($product['admin_only'] ?? false)) {
+            $catalogCosts[] = export_product_catalog_credit_cost($product);
+        }
+    }
+    $minimumCost = $catalogCosts ? min($catalogCosts) : 0;
+    $maximumCost = $catalogCosts ? max($catalogCosts) : 0;
+    $offerQuantity = static function (array $offer, string $translationKey) use ($lang): string {
+        $credits = (int) ($offer['credits'] ?? 0);
+        return $credits > 0
+            ? page_tv($translationKey, ['credits' => $credits], $lang)
+            : page_t('pricing_quantity_unconfigured', $lang);
+    };
     page_response(page_t('pricing_title', $lang), '
 	      <section class="page-title">
 	        <p class="eyebrow">' . h(page_t('pricing_eyebrow', $lang)) . '</p>
@@ -191,9 +208,10 @@ function render_pricing_page(): void
 	          <span class="plan-badge">' . h(page_t('pricing_credits_label', $lang)) . '</span>
 	          <h2>Credits</h2>
 	          <strong>' . h(page_t('pricing_credits_price', $lang)) . '</strong>
+	          <span class="pricing-period">' . h(page_t('pricing_one_time', $lang)) . '</span>
 	          <p>' . h(page_t('pricing_credits_body', $lang)) . '</p>
 	          <ul>
-	            <li>' . h(page_t('pricing_credits_feature_one', $lang)) . '</li>
+	            <li>' . h($offerQuantity($offers['credits'], 'pricing_topup_quantity')) . '</li>
 	            <li>' . h(page_t('pricing_credits_feature_two', $lang)) . '</li>
 	            <li>' . h(page_t('pricing_credits_feature_three', $lang)) . '</li>
 	          </ul>
@@ -203,9 +221,10 @@ function render_pricing_page(): void
 	          <span class="plan-badge">' . h(page_t('pricing_atelier_label', $lang)) . '</span>
 	          <h2>Atelier</h2>
 	          <strong>' . h(page_t('pricing_atelier_price', $lang)) . '</strong>
+	          <span class="pricing-period">' . h(page_t('pricing_per_billing_period', $lang)) . '</span>
 	          <p>' . h(page_t('pricing_atelier_body', $lang)) . '</p>
 	          <ul>
-	            <li>' . h(page_t('pricing_atelier_feature_one', $lang)) . '</li>
+	            <li>' . h($offerQuantity($offers['atelier'], 'pricing_subscription_quantity')) . '</li>
 	            <li>' . h(page_t('pricing_atelier_feature_two', $lang)) . '</li>
 	            <li>' . h(page_t('pricing_atelier_feature_three', $lang)) . '</li>
 	          </ul>
@@ -215,9 +234,10 @@ function render_pricing_page(): void
 	          <span class="plan-badge">' . h(page_t('pricing_pro_label', $lang)) . '</span>
 	          <h2>Pro</h2>
 	          <strong>' . h(page_t('pricing_pro_price', $lang)) . '</strong>
+	          <span class="pricing-period">' . h(page_t('pricing_per_billing_period', $lang)) . '</span>
 	          <p>' . h(page_t('pricing_pro_body', $lang)) . '</p>
 	          <ul>
-	            <li>' . h(page_t('pricing_pro_feature_one', $lang)) . '</li>
+	            <li>' . h($offerQuantity($offers['pro'], 'pricing_subscription_quantity')) . '</li>
 	            <li>' . h(page_t('pricing_pro_feature_two', $lang)) . '</li>
 	            <li>' . h(page_t('pricing_pro_feature_three', $lang)) . '</li>
 	          </ul>
@@ -228,11 +248,11 @@ function render_pricing_page(): void
 	        <div>
 	          <p class="eyebrow">' . h(page_t('current_dev_costs', $lang)) . '</p>
 	          <h2>' . h(page_t('pricing_rule_title', $lang)) . '</h2>
-	          <p>' . h(page_tv('current_dev_costs_body', ['cost' => (int) $creditPolicy['export_cost']], $lang)) . '</p>
+	          <p>' . h(page_tv('current_dev_costs_body', ['min' => $minimumCost, 'max' => $maximumCost], $lang)) . '</p>
 	        </div>
 	        <ul>
-	          <li>' . h(page_tv('pricing_rule_one', ['cost' => (int) $creditPolicy['export_cost']], $lang)) . '</li>
-	          <li>' . h(page_t('pricing_rule_two', $lang)) . '</li>
+	          <li>' . h(page_t('pricing_rule_one', $lang)) . '</li>
+	          <li>' . h(page_t($creditPolicy['partial_bonus_enabled'] ? 'pricing_rule_two' : 'pricing_rule_two_no_bonus', $lang)) . '</li>
 	          <li>' . h(page_t('pricing_rule_three', $lang)) . '</li>
 	        </ul>
 	      </section>
@@ -286,7 +306,7 @@ function render_library_page(): void
           </div>
         </div>
       </div>
-      <script>
+      <script nonce="' . h(csp_nonce()) . '">
         (() => {
           const prefix = "[nichoir library user]";
           const log = (message, details = {}) => console.log(prefix, message, details);
@@ -303,9 +323,9 @@ function render_library_page(): void
                 authorize_error: "Download refused",
                 insufficient: "Not enough credits. Open your account to add credits.",
                 started: "Download started. Import the STL from your computer in the app decoration panel.",
-                preview: "3D preview",
-                preview_loading: "Loading 3D preview...",
-                preview_error: "3D preview unavailable"
+                preview: "Image preview",
+                preview_loading: "Loading preview...",
+                preview_error: "Preview unavailable"
               }
             : {
                 empty: "Aucun STL de librairie disponible pour le moment.",
@@ -318,9 +338,9 @@ function render_library_page(): void
                 authorize_error: "Telechargement refuse",
                 insufficient: "Credits insuffisants. Ouvre ton compte pour ajouter des credits.",
                 started: "Telechargement lance. Importe ensuite le STL depuis ton ordinateur dans le panneau Decor de l app.",
-                preview: "Apercu 3D",
-                preview_loading: "Chargement de l apercu 3D...",
-                preview_error: "Apercu 3D indisponible"
+                preview: "Apercu image",
+                preview_loading: "Chargement de l apercu...",
+                preview_error: "Apercu indisponible"
               };
           const grid = document.querySelector("[data-library-grid]");
           const message = document.querySelector("[data-library-message]");
@@ -329,8 +349,8 @@ function render_library_page(): void
           const modalTitle = document.querySelector("#library-user-preview-title");
           const modalMeta = document.querySelector("[data-library-preview-meta]");
           const modalDownload = document.querySelector("[data-library-preview-download]");
+          let lastPreviewFocus = null;
           const libraryItems = new Map();
-          let previewModulePromise = null;
           const esc = (value) => String(value ?? "").replace(/[&<>"\']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "\'": "&#39;" }[ch]));
           const fmtBytes = (bytes) => {
             const value = Number(bytes || 0);
@@ -338,12 +358,6 @@ function render_library_page(): void
             if (value >= 1024) return `${Math.round(value / 1024)} Ko`;
             return `${value} o`;
           };
-          function previewModule() {
-            if (!previewModulePromise) {
-              previewModulePromise = import("/library-preview.js?v=20260619-stl-viewer-horizon-default");
-            }
-            return previewModulePromise;
-          }
           async function api(path, options = {}) {
             const res = await fetch(path, {
               credentials: "same-origin",
@@ -371,7 +385,7 @@ function render_library_page(): void
               const previewHtml = (item) => {
                 const label = esc(item.title || item.original_filename);
                 if (String(item.media_type || item.file_ext || "").toLowerCase() === "stl") {
-                  return `<button type="button" class="library-preview-trigger" data-library-preview="${esc(item.id)}" aria-label="${esc(labels.preview)} ${label}"><span class="library-thumbnail library-stl-viewer library-card-stl-viewer" data-library-stl-preview="${esc(item.id)}" aria-hidden="true">${esc(labels.preview_loading)}</span></button>`;
+                  return `<button type="button" class="library-preview-trigger" data-library-preview="${esc(item.id)}" aria-label="${esc(labels.preview)} ${label}"><img class="library-thumbnail" src="${esc(item.thumbnail_url)}" alt="" loading="lazy"></button>`;
                 }
                 return `<img class="library-thumbnail" src="${esc(item.thumbnail_url)}" alt="Preview ${label}" loading="lazy">`;
               };
@@ -399,10 +413,6 @@ function render_library_page(): void
                   </div>
                 </article>
               `).join("");
-              previewModule()
-                .then((module) => module.renderLibraryStlPreviews(grid))
-                .then(() => log("library_inline_stl_previews_rendered", { count: grid.querySelectorAll("[data-library-stl-preview]").length }))
-                .catch((err) => log("library_inline_stl_previews_failed", { error: err.message || String(err) }));
               log("library_previews_rendered", { count: items.length });
             } catch (err) {
               log("library_load_failed", { error: err.message || String(err) });
@@ -414,27 +424,31 @@ function render_library_page(): void
             modal.hidden = true;
             modal.dataset.itemId = "";
             modalStage?.replaceChildren();
+            if (lastPreviewFocus && document.contains(lastPreviewFocus)) lastPreviewFocus.focus();
+            lastPreviewFocus = null;
           }
           async function openPreview(itemId) {
             const item = libraryItems.get(Number(itemId));
             if (!item || !modal || !modalStage) return;
+            lastPreviewFocus = document.activeElement;
             modal.dataset.itemId = String(item.id);
             modal.hidden = false;
+            modal.querySelector("[data-library-preview-close]")?.focus();
             if (modalTitle) modalTitle.textContent = item.title || item.original_filename || labels.preview;
             if (modalMeta) modalMeta.textContent = `${item.original_filename || ""} · ${fmtBytes(item.file_size_bytes)} · ${item.cost} ${labels.credits}`;
             modalStage.replaceChildren();
             modalStage.textContent = labels.preview_loading;
             log("preview_modal_open", { itemId: item.id });
-            try {
-              const module = await previewModule();
-              await module.renderPublicLibraryStlPreview(modalStage, item.id, {
-                loadingLabel: labels.preview_loading,
-                errorLabel: labels.preview_error
-              });
-            } catch (err) {
+            const previewImage = document.createElement("img");
+            previewImage.className = "library-user-preview-image";
+            previewImage.src = item.thumbnail_url || `/api/library/thumbnail?item_id=${encodeURIComponent(item.id)}`;
+            previewImage.alt = `${labels.preview} ${item.title || item.original_filename || ""}`;
+            previewImage.addEventListener("error", () => {
               modalStage.textContent = labels.preview_error;
-              log("preview_modal_failed", { itemId: item.id, error: err.message || String(err) });
-            }
+              log("preview_modal_failed", { itemId: item.id, error: "thumbnail_load_failed" });
+            }, { once: true });
+            modalStage.replaceChildren(previewImage);
+            log("preview_modal_rendered", { itemId: item.id, source: "png_thumbnail" });
           }
           async function startDownload(itemId, button, source) {
             if (!itemId) return;
@@ -469,6 +483,25 @@ function render_library_page(): void
           modal?.addEventListener("click", (event) => {
             if (event.target === modal || event.target.closest("[data-library-preview-close]")) {
               closePreview();
+            }
+          });
+          modal?.addEventListener("keydown", (event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              closePreview();
+              return;
+            }
+            if (event.key !== "Tab") return;
+            const focusable = Array.from(modal.querySelectorAll("button, [href], [tabindex]:not([tabindex=\"-1\"])")).filter((item) => !item.disabled && !item.hidden);
+            if (!focusable.length) return;
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (event.shiftKey && document.activeElement === first) {
+              event.preventDefault();
+              last.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+              event.preventDefault();
+              first.focus();
             }
           });
           modalDownload?.addEventListener("click", async (event) => {
@@ -581,11 +614,26 @@ function render_contact_page(): void
 function render_terms_page(): void
 {
     $lang = page_lang();
+    $policyVersion = trim(app_config_value('NICHOIR_LEGAL_POLICY_VERSION'));
+    $effectiveDate = trim(app_config_value('NICHOIR_LEGAL_EFFECTIVE_DATE'));
+    $isDraft = $policyVersion === '' || $effectiveDate === '';
     page_response(page_t('terms_title', $lang), '
-      <section class="page-title legal-page">
+      <section class="page-title legal-page legal-document">
         <p class="eyebrow">' . h(page_t('footer_terms', $lang)) . '</p>
         <h1>' . h(page_t('terms_title', $lang)) . '</h1>
         <p>' . h(page_t('terms_body', $lang)) . '</p>
+        ' . ($isDraft ? '<p class="notice legal-draft-notice" role="note">' . h(page_t('legal_draft_notice', $lang)) . '</p>' : '') . '
+        <dl class="legal-meta">
+          <div><dt>' . h(page_t('legal_policy_version', $lang)) . '</dt><dd>' . h($policyVersion !== '' ? $policyVersion : page_t('legal_not_configured', $lang)) . '</dd></div>
+          <div><dt>' . h(page_t('legal_effective_date', $lang)) . '</dt><dd>' . h($effectiveDate !== '' ? $effectiveDate : page_t('legal_not_configured', $lang)) . '</dd></div>
+        </dl>
+      </section>
+      <section class="legal-sections">
+        <article class="panel"><h2>' . h(page_t('terms_service_title', $lang)) . '</h2><p>' . h(page_t('terms_service_body', $lang)) . '</p></article>
+        <article class="panel"><h2>' . h(page_t('terms_credits_title', $lang)) . '</h2><p>' . h(page_t('terms_credits_body', $lang)) . '</p></article>
+        <article class="panel"><h2>' . h(page_t('terms_payment_title', $lang)) . '</h2><p>' . h(page_t('terms_payment_body', $lang)) . '</p></article>
+        <article class="panel"><h2>' . h(page_t('terms_files_title', $lang)) . '</h2><p>' . h(page_t('terms_files_body', $lang)) . '</p></article>
+        <article class="panel"><h2>' . h(page_t('terms_license_title', $lang)) . '</h2><p>' . h(page_t('terms_license_body', $lang)) . '</p></article>
       </section>
     ', '/terms');
 }
@@ -593,11 +641,34 @@ function render_terms_page(): void
 function render_legal_page(): void
 {
     $lang = page_lang();
+    $businessName = trim(app_config_value('NICHOIR_LEGAL_BUSINESS_NAME'));
+    $businessAddress = trim(app_config_value('NICHOIR_LEGAL_BUSINESS_ADDRESS'));
+    $jurisdiction = trim(app_config_value('NICHOIR_LEGAL_JURISDICTION'));
+    $privacyEmail = trim(app_config_value('NICHOIR_PRIVACY_EMAIL'));
+    $policyVersion = trim(app_config_value('NICHOIR_LEGAL_POLICY_VERSION'));
+    $effectiveDate = trim(app_config_value('NICHOIR_LEGAL_EFFECTIVE_DATE'));
+    $missing = array_filter([$businessName, $businessAddress, $jurisdiction, $privacyEmail, $policyVersion, $effectiveDate], static fn (string $value): bool => $value === '');
+    $fallback = page_t('legal_not_configured', $lang);
     page_response(page_t('legal_title', $lang), '
-      <section class="page-title legal-page">
+      <section class="page-title legal-page legal-document">
         <p class="eyebrow">' . h(page_t('footer_legal', $lang)) . '</p>
         <h1>' . h(page_t('legal_title', $lang)) . '</h1>
         <p>' . h(page_t('legal_body', $lang)) . '</p>
+        ' . ($missing !== [] ? '<p class="notice legal-draft-notice" role="note">' . h(page_t('legal_draft_notice', $lang)) . '</p>' : '') . '
+        <dl class="legal-meta">
+          <div><dt>' . h(page_t('legal_policy_version', $lang)) . '</dt><dd>' . h($policyVersion !== '' ? $policyVersion : $fallback) . '</dd></div>
+          <div><dt>' . h(page_t('legal_effective_date', $lang)) . '</dt><dd>' . h($effectiveDate !== '' ? $effectiveDate : $fallback) . '</dd></div>
+        </dl>
+      </section>
+      <section class="legal-sections">
+        <article class="panel"><h2>' . h(page_t('legal_operator_title', $lang)) . '</h2><dl class="legal-meta"><div><dt>' . h(page_t('legal_business_name', $lang)) . '</dt><dd>' . h($businessName !== '' ? $businessName : $fallback) . '</dd></div><div><dt>' . h(page_t('legal_business_address', $lang)) . '</dt><dd>' . h($businessAddress !== '' ? $businessAddress : $fallback) . '</dd></div><div><dt>' . h(page_t('legal_jurisdiction', $lang)) . '</dt><dd>' . h($jurisdiction !== '' ? $jurisdiction : $fallback) . '</dd></div></dl></article>
+        <article class="panel"><h2>' . h(page_t('legal_data_title', $lang)) . '</h2><p>' . h(page_t('legal_data_body', $lang)) . '</p></article>
+        <article class="panel"><h2>' . h(page_t('legal_use_title', $lang)) . '</h2><p>' . h(page_t('legal_use_body', $lang)) . '</p></article>
+        <article class="panel"><h2>' . h(page_t('legal_processors_title', $lang)) . '</h2><p>' . h(page_t('legal_processors_body', $lang)) . '</p></article>
+        <article class="panel"><h2>' . h(page_t('legal_retention_title', $lang)) . '</h2><p>' . h(page_t('legal_retention_body', $lang)) . '</p></article>
+        <article class="panel"><h2>' . h(page_t('legal_rights_title', $lang)) . '</h2><p>' . h(page_t('legal_rights_body', $lang)) . '</p></article>
+        <article class="panel"><h2>' . h(page_t('legal_cookies_title', $lang)) . '</h2><p>' . h(page_t('legal_cookies_body', $lang)) . '</p></article>
+        <article class="panel"><h2>' . h(page_t('legal_contact_title', $lang)) . '</h2><p>' . h(page_tv('legal_contact_body', ['email' => $privacyEmail !== '' ? $privacyEmail : $fallback], $lang)) . '</p></article>
       </section>
     ', '/legal');
 }

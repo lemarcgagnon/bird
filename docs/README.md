@@ -1,90 +1,83 @@
-# Nichoir documentation index
+# Documentation du codebase
 
-This folder is the handoff layer for current release status, security backlog and refactoring work. It should explain current state and known gaps; historical docs must not override current implementation facts from the README files next to the code.
+## Rôle
 
-## Note de reprise de session
+Indexer les sources documentaires détaillées sans dupliquer les contrats stables
+des README voisins.
 
-- En cas de reprise de cette session après une pause (ex. le lundi), lire cette note en premier.
-- Conserver le contexte tel qu'il est dans ce document et poursuivre depuis ce point sans revenir aux documentations historiques.
-- Vérifier rapidement la branche/état courant, puis reprendre le travail selon les sections “Current implementation facts” / “Known drift to fix”.
+## Pourquoi ce module existe
 
-Current release baseline: use the currently checked out hardened PHP/WASM codebase, not historical ZIPs or older handoff notes. The production hardening now includes prebuilt browser assets, local Three.js, production fail-closed config, MySQL-only production DB behavior, a configurable non-obvious admin path, and an artifact build that rejects docs/dev files/secrets.
+L'architecture, l'état de lancement, le refactoring et les opérations évoluent
+à des rythmes différents et nécessitent des propriétaires documentaires
+explicites.
 
-## Documents
+## Ne fait PAS
 
-- `architecture.mmd`: diagramme Mermaid de l'architecture active: SPA navigateur, WASM/Rust, backend PHP, stockage dev/prod, services externes et packaging cPanel.
-- `hig-ux-audit-2026-06-23.md`: audit HIG/UX actuel avec constats par surface et ordre d'implementation recommande.
-- `refactoring-plan.md`: phased DRY/KISS/i18n/HIG/security refactoring plan.
-- `refactoring-non-regression-contract.md`: invariants produit a preserver pendant chaque phase.
-- `refactoring-smoke-checklist.md`: smoke tests minimaux par phase.
-- `refactoring-progress-log.md`: journal obligatoire des phases executees, checks effectues et risques residuels.
-- `refactoring-resume-message.md`: message de reprise a relire ou copier pour continuer le refactoring sans contexte implicite.
-- `securizons.md`: security backlog/reference for files, SVG/input handling, WASM and server boundaries. It is not a release certification.
+- Ne remplace pas le code, les migrations ou les tests comme sources de vérité.
+- Ne transforme pas un audit historique en état courant.
+- Ne doit pas recopier les cartes de module maintenues dans les README locaux.
 
-## Current implementation facts
+## Interface publique
 
-- PHP routes the public site, pricing, about, contact, terms, legal, account, configurable admin path, JSON API and Stripe webhook through `server-php/public/index.php`.
-- `server-php/src/pages.php` is now a compatibility include that loads smaller page, layout, i18n, contact, account, admin, credit, mail, Stripe and helper modules.
-- Contact form email is implemented with CSRF, honeypot, IP rate limiting, SMTP handoff through `src/mail.php`, app logging and session flash messages.
-- Credit policy is implemented in `server-php/src/credits.php`. The partial-balance bonus remains configurable from admin settings; current public per-product export costs come from the server product catalog rather than from a single global admin export-cost field.
-- Billed exports use server `app_id`, product code, quote, short authorization and atomic consume before debit. The current WASM app id is `nichoir`; billed app products are `house_stl`, `door_stl`, `female_wall_receiver_stl`, `panels_zip`, `plan_svg`, `plan_png`, `explosion_png`, `plan_pdf` and `calculations_pdf`.
-- Debug OBJ and mesh report JSON are diagnostics, not client-billed products.
-- Repeat app downloads are keyed by user, app, product code and model fingerprint. The same product/model can be downloaded again without a second debit; changing the model or decor produces a different fingerprint.
-- The mesh report JSON may be stored in browser local storage as diagnostic state only; account credit truth stays server-side.
-- Public library endpoint flow:
-  - `/library`: lists active items (label, description, size) and renders one public PNG thumbnail via `/api/library/thumbnail`.
-  - `/api/library/thumbnail?item_id=<id>`: returns a generated PNG thumbnail (no STL payload).
-  - `/api/library/preview` is admin-only and returns the source image for an item.
-  - `/api/library/stl-original-preview?item_id=<id>`: returns the active original STL for the user/WASM Three.js preview so it matches the admin viewer.
-  - `/api/library/stl-preview?item_id=<id>`: returns sampled STL metadata for fallback viewer rendering.
-  - `/api/library/authorize` then `/api/library/download`: creates short authorization, then decrements credits at serve time.
-  - `/api/admin/library/stl-file` is admin-only and returns the original STL file for admin download.
-- Account auth now uses the HttpOnly SameSite `nichoir_account_session` cookie. The browser app clears the old `nichoir-auth-token` local-storage key and relies on credentialed same-origin requests.
-- PHP, JS and Rust/WASM each still have their own i18n tables; ownership is not centralized.
-- PHP page scripts are still inline in `src/layout.php`, `src/account_pages.php` and `src/admin_pages.php`; CSP hardening depends on moving them into `server-php/public/site.js`.
-- Admin pages are intentionally French-only.
-- The admin path is controlled by `NICHOIR_ADMIN_PATH`, defaults to `/gestion-nichoir`, and must not be `/admin` or `/administration`.
-- Public pages must not expose the configured admin path in rendered HTML or JavaScript; the real path is only rendered in admin responses.
-- Public PHP pages are bilingual and resolve language from `?lang`, then cookie, then `Accept-Language`.
-- The static app receives `params.lang` from `app/app.js`.
-- Refactoring Phase 1 has moved the app shell/menu contract into Rust `render_app_html`; `app/app.js` should bind behavior and live state rather than moving core shell DOM after render.
-- Namecheap/cPanel packaging is documented in `deployment/namecheap/README.md` and scripted by `scripts/build-cpanel-artifact.sh`.
-- Runtime SQLite files are ignored by Git and must remain local/development only.
-- Production Namecheap/cPanel runs as `NICHOIR_ENV=production`, requires `NICHOIR_DB_DRIVER=mysql`, and fails closed without complete private MySQL config.
-- Production `/api/health` should return `env=production` and `db_driver=mysql`; `db_driver=sqlite` is a failure in production.
-- Three.js is vendored in `app/vendor/three.module.min.js` and included in the artifact; production runtime should not require CDN access.
+- [`architecture.mmd`](architecture.mmd) : diagramme de l'architecture active.
+- [`launch-readiness-plan.md`](launch-readiness-plan.md) : tracker de lancement,
+  preuves et gates externes.
+- [`release-operations.md`](release-operations.md) et
+  [`release-record-template.md`](release-record-template.md) : déploiement,
+  rollback, backup/restore, incidents et preuve de release.
+- [`staging-evidence-template.md`](staging-evidence-template.md) : feuille de
+  preuve MySQL/SMTP/HTTPS.
+- [`legal-content-inputs.md`](legal-content-inputs.md) : faits métier et
+  validations juridiques requis.
+- [`dependency-provenance.md`](dependency-provenance.md) : provenance Three.js.
+- `refactoring-*.md` : plan, contrat de non-régression, smoke, journal et reprise.
+- [`hig-ux-audit-2026-06-23.md`](hig-ux-audit-2026-06-23.md) : audit UX/HIG de
+  référence.
 
-## Validation status to refresh
+## Fichiers repères
 
-Use this checklist when changing code before updating audit docs:
+- [`launch-readiness-plan.md`](launch-readiness-plan.md) : état de préparation
+  et seule source des gates ouvertes/fermées.
+- [`refactoring-plan.md`](refactoring-plan.md) : phases structurelles, distinctes
+  du lancement.
+- [`hardening-source-of-truth.md`](hardening-source-of-truth.md) : décisions de
+  durcissement à comparer au code courant.
 
-- PHP lint for every PHP file.
-- `node --check app/app.js`.
-- `cargo check` in `wasm/`.
-- `wasm-pack build --target web` when Rust/WASM output is needed.
-- `node scripts/mesh-smoke.mjs` after WASM rebuilds that affect geometry/exports.
-- Render public routes `/`, `/pricing`, `/about`, `/contact`, `/terms`, `/legal`, `/account`.
-- Test invalid contact POST and redirected flash errors.
-- Test one authenticated export quote/authorize/consume path and repeat consume failure.
-- Smoke `{NICHOIR_ADMIN_PATH}/login` and `{NICHOIR_ADMIN_PATH}` with configured admin password.
-- Confirm `/admin`, `/admin/login` and `/administration` do not expose the back-office.
-- Confirm public page sources do not contain the configured admin path.
-- Test real Namecheap SMTP delivery, Stripe checkout/portal/webhook and HTTPS cookies on the final domain before launch.
+## Dépendances
 
-## Known drift to fix
+- Amont : implémentation active, résultats des scripts, décisions produit et
+  preuves d'hébergement.
+- Aval : reprise de travail, release owner, audits et README racine/sections qui
+  pointent vers ces documents.
 
-- Public pricing card display values are translation strings, while Stripe price IDs and credit package quantities are admin settings.
-- `wasm/src/lib.rs` still contains an unused `credits_three` translation key; visible credit pricing should continue to come from PHP quote/authorize responses.
-- `wasm/src/lib.rs` has a stale `deco_clip` label saying the clipping feature is coming later, while clipping code is already present.
-- `/installation` remains a temporary dev/root installer path only; the production artifact excludes it and production deploys must remove it after setup if it was ever uploaded separately.
-- Inline PHP scripts block strict CSP.
-- Production log retention/rotation, ticket/webhook rate limits and export-size ceilings need explicit policy.
-- Full live Stripe and keyboard traversal checks are still pending before launch.
+## Validation
 
-## Documentation drift rules
+- Audit des README/liens :
+  `python3 /home/marc/.agents/skills/codebase-context-docs/scripts/audit_context_docs.py /home/marc/Documents/nichoir16 --strict`.
+- Contrat produit référencé : `NICHOIR_REQUIRE_BROWSER=1 scripts/test-all.sh`.
+- Les templates de preuve nécessitent une validation humaine/externe; aucun test
+  local ne peut la fabriquer.
 
-- `docs/README.md` is only the index and current status owner for this folder.
-- Code-near README files own their subsystem facts: `server-php/README.md`, `app/README.md`, `wasm/README.md`, `deployment/namecheap/README.md`.
-- Refactoring state is owned by `refactoring-plan.md`, `refactoring-non-regression-contract.md`, `refactoring-smoke-checklist.md` and `refactoring-progress-log.md`; update those when executing or auditing a refactoring phase.
-- Current release-gate facts belong in this index and the code-near README files.
-- Historical documents can remain only when clearly labeled and not likely to confuse the Namecheap release path.
+## Décisions actées
+
+- Séparer les trackers des README afin que le contexte stable ne devienne pas
+  un journal de progression.
+- Donner l'ownership de l'état de lancement à un seul plan afin d'éviter des
+  pourcentages et blockers divergents.
+- Conserver les documents historiques seulement lorsqu'ils sont clairement
+  secondaires afin de préserver la traçabilité sans guider le produit actif.
+
+## Avant de modifier
+
+- Vérifier le code/test cité et le README du module propriétaire.
+- Mettre à jour le tracker concerné plutôt qu'un autre document par proximité.
+- Vérifier chaque lien local après renommage.
+
+## Interdits
+
+- Ne pas présenter une checklist locale comme preuve SMTP, Stripe, TLS, hosting
+  ou légale.
+- Ne pas laisser un document historique contredire le runtime actif sans label.
+- Ne pas stocker de secret, cookie, code d'activation ou donnée client dans une
+  preuve.
+- Ne pas recopier l'état de lancement dans les README de référence.

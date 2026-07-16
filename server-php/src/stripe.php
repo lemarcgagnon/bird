@@ -3,6 +3,13 @@
 declare(strict_types=1);
 
 const STRIPE_OFFERS = ['credits', 'atelier', 'pro'];
+const STRIPE_SUBSCRIPTION_PLANS = ['atelier', 'pro'];
+const STRIPE_MAX_CREDIT_QUANTITY = 1000000;
+
+function stripe_credit_quantity_setting(PDO $pdo, string $key, int $default = 0): int
+{
+    return max(0, min(STRIPE_MAX_CREDIT_QUANTITY, (int) setting_get($pdo, $key, (string) $default)));
+}
 
 function stripe_settings(PDO $pdo): array
 {
@@ -16,7 +23,9 @@ function stripe_settings(PDO $pdo): array
         'price_credits' => setting_get($pdo, 'stripe_price_credits', ''),
         'price_atelier' => setting_get($pdo, 'stripe_price_atelier', ''),
         'price_pro' => setting_get($pdo, 'stripe_price_pro', ''),
-        'credits_quantity' => max(1, (int) setting_get($pdo, 'stripe_credits_quantity', '50')),
+        'credits_quantity' => max(1, stripe_credit_quantity_setting($pdo, 'stripe_credits_quantity', 50)),
+        'atelier_credits_quantity' => stripe_credit_quantity_setting($pdo, 'stripe_atelier_credits_quantity'),
+        'pro_credits_quantity' => stripe_credit_quantity_setting($pdo, 'stripe_pro_credits_quantity'),
     ];
 }
 
@@ -134,28 +143,66 @@ function stripe_api_request(PDO $pdo, string $method, string $path, array $param
 
 function stripe_offer_config(PDO $pdo, string $offer): array
 {
+    $catalog = stripe_offer_catalog($pdo);
+    if (!isset($catalog[$offer])) {
+        throw new InvalidArgumentException('invalid_offer');
+    }
+    return $catalog[$offer];
+}
+
+function stripe_offer_catalog(PDO $pdo): array
+{
     $settings = stripe_settings($pdo);
-    return match ($offer) {
+    $catalog = [
         'credits' => [
             'mode' => 'payment',
             'price' => $settings['price_credits'],
             'plan' => 'credits',
             'credits' => $settings['credits_quantity'],
+            'billing_interval' => 'one_time',
         ],
         'atelier' => [
             'mode' => 'subscription',
             'price' => $settings['price_atelier'],
             'plan' => 'atelier',
-            'credits' => 0,
+            'credits' => $settings['atelier_credits_quantity'],
+            'billing_interval' => 'billing_period',
         ],
         'pro' => [
             'mode' => 'subscription',
             'price' => $settings['price_pro'],
             'plan' => 'pro',
-            'credits' => 0,
+            'credits' => $settings['pro_credits_quantity'],
+            'billing_interval' => 'billing_period',
         ],
-        default => throw new InvalidArgumentException('invalid_offer'),
-    };
+    ];
+    foreach ($catalog as &$config) {
+        $config['configured'] = $config['price'] !== '' && $config['credits'] > 0;
+    }
+    unset($config);
+    return $catalog;
+}
+
+function stripe_plan_credit_quantity(PDO $pdo, string $plan): int
+{
+    if (!in_array($plan, STRIPE_SUBSCRIPTION_PLANS, true)) {
+        return 0;
+    }
+    return (int) stripe_offer_config($pdo, $plan)['credits'];
+}
+
+function stripe_assert_offer_checkout_ready(array $config): void
+{
+    if ((string) ($config['price'] ?? '') === '') {
+        throw new RuntimeException('stripe_price_missing');
+    }
+    if ((int) ($config['credits'] ?? 0) < 1) {
+        throw new RuntimeException(
+            ($config['mode'] ?? '') === 'subscription'
+                ? 'stripe_plan_credits_missing'
+                : 'stripe_credits_missing'
+        );
+    }
 }
 
 function stripe_get_or_create_customer(PDO $pdo, array $user): string
@@ -183,9 +230,7 @@ function stripe_get_or_create_customer(PDO $pdo, array $user): string
 function stripe_create_checkout_session(PDO $pdo, array $user, string $offer): array
 {
     $config = stripe_offer_config($pdo, $offer);
-    if ($config['price'] === '') {
-        throw new RuntimeException('stripe_price_missing');
-    }
+    stripe_assert_offer_checkout_ready($config);
     $customerId = stripe_get_or_create_customer($pdo, $user);
     $metadata = [
         'user_id' => (string) $user['id'],

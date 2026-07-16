@@ -6,6 +6,7 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/response.php';
 
 const SESSION_DAYS = 14;
+const ACCOUNT_SESSION_IDLE_SECONDS = 86400;
 const ACCOUNT_SESSION_COOKIE = 'nichoir_account_session';
 const WELCOME_CREDITS = 10;
 const EMAIL_VERIFICATION_CODE_DIGITS = 6;
@@ -33,6 +34,10 @@ const AUTH_RATE_LIMITS = [
     'resend_activation' => [
         'ip' => [8, 3600],
         'email' => [3, 3600],
+    ],
+    'verify_email_change' => [
+        'ip' => [20, 900],
+        'email' => [8, 900],
     ],
 ];
 
@@ -134,6 +139,18 @@ function auth_rate_limit_or_exit(PDO $pdo, string $action, string $email = ''): 
     }
 }
 
+function api_rate_limit_or_exit(PDO $pdo, string $scope, string $key, int $limit, int $windowSeconds, ?int $userId = null): void
+{
+    if (auth_rate_limit_hit($pdo, 'api:' . $scope, $key, $limit, $windowSeconds)) {
+        return;
+    }
+    if (function_exists('app_log')) {
+        app_log($pdo, 'security', 'api', 'rate_limit_triggered', 'Rate limit API atteint', ['scope' => $scope], $userId, 429);
+    }
+    json_response(['ok' => false, 'error' => 'too_many_requests'], 429);
+    exit;
+}
+
 function auth_email_quota_or_exit(PDO $pdo, string $email): void
 {
     if (!auth_rate_limit_hit($pdo, 'email:activation:ip:daily', auth_client_ip(), AUTH_EMAIL_DAILY_IP_LIMIT, 86400)
@@ -188,15 +205,6 @@ function auth_record_activation_failure(PDO $pdo, array $user): void
         ->execute([$attempts, (int) $user['id']]);
 }
 
-function bearer_token(): ?string
-{
-    $header = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
-    if (preg_match('/^Bearer\s+(.+)$/i', $header, $matches)) {
-        return trim($matches[1]);
-    }
-    return null;
-}
-
 function account_session_cookie_token(): ?string
 {
     $token = trim((string) ($_COOKIE[ACCOUNT_SESSION_COOKIE] ?? ''));
@@ -205,7 +213,8 @@ function account_session_cookie_token(): ?string
 
 function auth_cookie_secure(): bool
 {
-    return function_exists('app_is_https') && app_is_https();
+    return (function_exists('app_is_production') && app_is_production())
+        || (function_exists('app_is_https') && app_is_https());
 }
 
 function set_account_session_cookie(string $token): void
@@ -234,7 +243,7 @@ function clear_account_session_cookie(): void
 
 function account_session_token(): ?string
 {
-    return account_session_cookie_token() ?? bearer_token();
+    return account_session_cookie_token();
 }
 
 function public_user(array $user): array
@@ -242,6 +251,7 @@ function public_user(array $user): array
     return [
         'id' => (int) $user['id'],
         'email' => $user['email'],
+        'pending_email' => (string) ($user['pending_email'] ?? ''),
         'display_name' => $user['display_name'],
         'credits' => (int) $user['credits'],
         'subscription_status' => $user['subscription_status'],
@@ -254,9 +264,17 @@ function create_session(int $userId): string
 {
     $token = random_token();
     $expires = sql_utc_datetime('+' . SESSION_DAYS . ' days');
-    $stmt = db()->prepare('INSERT INTO sessions (user_id, token_hash, expires_at) VALUES (?, ?, ?)');
-    $stmt->execute([$userId, token_hash($token), $expires]);
+    $now = sql_utc_datetime();
+    $stmt = db()->prepare('INSERT INTO sessions (user_id, token_hash, expires_at, last_seen_at) VALUES (?, ?, ?, ?)');
+    $stmt->execute([$userId, token_hash($token), $expires, $now]);
     return $token;
+}
+
+function revoke_other_account_sessions(PDO $pdo, int $userId, string $currentToken): int
+{
+    $stmt = $pdo->prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?');
+    $stmt->execute([$userId, token_hash($currentToken)]);
+    return $stmt->rowCount();
 }
 
 function current_user(): ?array
@@ -266,14 +284,30 @@ function current_user(): ?array
         return null;
     }
 
-    $stmt = db()->prepare(
-        'SELECT users.* FROM sessions
+    $pdo = db();
+    $stmt = $pdo->prepare(
+        'SELECT users.*, sessions.id AS account_session_id, sessions.last_seen_at AS account_session_last_seen_at FROM sessions
          JOIN users ON users.id = sessions.user_id
          WHERE sessions.token_hash = ? AND sessions.expires_at > ?'
     );
     $stmt->execute([token_hash($token), sql_utc_datetime()]);
     $user = $stmt->fetch();
-    return is_array($user) ? $user : null;
+    if (!is_array($user)) {
+        clear_account_session_cookie();
+        return null;
+    }
+
+    $lastSeenAt = (string) ($user['account_session_last_seen_at'] ?? '');
+    $idleCutoff = sql_utc_datetime('-' . ACCOUNT_SESSION_IDLE_SECONDS . ' seconds');
+    if ($lastSeenAt === '' || $lastSeenAt <= $idleCutoff) {
+        $pdo->prepare('DELETE FROM sessions WHERE id = ?')->execute([(int) $user['account_session_id']]);
+        clear_account_session_cookie();
+        return null;
+    }
+
+    $pdo->prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?')
+        ->execute([sql_utc_datetime(), (int) $user['account_session_id']]);
+    return $user;
 }
 
 function require_user(): array

@@ -1,89 +1,72 @@
-# PHP public document root
+# Document root PHP
 
-This folder is the intended web document root for the PHP site during local PHP-server use and simple deployments. The validated Namecheap/cPanel artifact uses `deployment/namecheap/public_html/index.php` as the public wrapper and keeps this front controller under `nichoir_private/server-php/public/`.
+## Rôle
 
-## Files
+Exposer le front controller et les seuls assets publics du site PHP.
 
-- `index.php`: front controller. It includes backend modules, runs migrations, registers shutdown logging, emits security/CORS headers, dispatches public pages, handles contact POST, serves JSON APIs, handles Stripe webhook, guards admin routes and returns JSON 404 for unknown API paths.
-- `site.css`: shared CSS for PHP-rendered public pages, pricing/about/contact layouts, account tabs, admin dashboard, admin modals, tables, forms, language switcher, responsive behavior and focus-visible states.
-- `.htaccess`: Apache front-controller and hardening rules when Apache serves this directory.
-- `assets/bird-chirp.mp3`: mp3 asset used for first-visit welcome sound.
+## Pourquoi ce module existe
 
-## Routes owned by `index.php`
+Il fournit une frontière webroot explicite pour que code, configuration,
+données, migrations et originaux restent privés.
 
-Pages:
+## Ne fait PAS
 
-- `GET /`
-- `GET /pricing`
-- `GET /about`
-- `GET /contact`
-- `POST /contact`
-- `GET /terms`
-- `GET /legal`
-- `GET /account`
-- `GET /assets/bird-chirp.mp3`
-- `GET {NICHOIR_ADMIN_PATH}/login`
-- `POST {NICHOIR_ADMIN_PATH}/login`
-- `POST {NICHOIR_ADMIN_PATH}/logout`
-- `GET {NICHOIR_ADMIN_PATH}`
-- `POST {NICHOIR_ADMIN_PATH}`
-- `GET {NICHOIR_ADMIN_PATH}/exports/download`
+- Ne stocke aucune base, config privée, migration, log ou original de
+  bibliothèque.
+- N'est pas copié tel quel comme `public_html`; le wrapper cPanel charge ce
+  runtime depuis `nichoir_private`.
 
-`NICHOIR_ADMIN_PATH` defaults to `/gestion-nichoir`. The obvious paths `/admin` and `/administration` are reserved/interdicted and should not serve the back-office.
+## Interface publique
 
-Public pages must not expose the configured admin path in rendered HTML or JavaScript. Shared layout scripts should receive the real admin path only while rendering admin pages.
+- [`index.php`](index.php) : pages `/`, `/pricing`, `/library`, `/account`,
+  `/terms`, `/legal`, admin configurable, API `/api/*` et `/stripe/webhook`.
+- `/api/health` : `env`, état DB, driver et marqueur de schéma.
+- [`site.css`](site.css), [`landing-home.css`](landing-home.css),
+  [`library-preview.js`](library-preview.js) et `assets/*` : assets servis par le
+  routeur local et comme fichiers dans l'artefact.
+- [`.htaccess`](.htaccess) : réécriture Apache et headers/défenses webroot.
 
-API/webhook:
+## Fichiers repères
 
-- `GET /api/health`
-- `GET /api/admin/session`
-- `POST /api/auth/register`
-- `POST /api/auth/activate`
-- `POST /api/auth/resend-activation`
-- `POST /api/auth/login`
-- `POST /api/auth/logout`
-- `GET /api/me`
-- `POST /api/profile`
-- `GET /api/credits/ledger`
-- `GET /api/billing/summary`
-- `GET /api/apps`
-- `POST /api/checkout/stripe-link`
-- `POST /api/billing/portal`
-- `POST /api/exports/quote`
-- `POST /api/exports/authorize`
-- `POST /api/exports/consume`
-- `GET /api/tickets`
-- `POST /api/tickets`
-- `GET /api/tickets/{id}`
-- `POST /api/tickets/{id}/messages`
-- `POST /api/tickets/{id}/status`
-- `POST /api/client-log`
-- `POST /stripe/webhook`
+- [`index.php`](index.php) : commencer ici pour une route ou un bootstrap.
+- [`site.css`](site.css) : style partagé public, compte et admin.
+- [`library-preview.js`](library-preview.js) : viewer/editor STL réservé admin;
+  les visiteurs ne reçoivent qu'une miniature PNG.
 
-## Rules
+## Dépendances
 
-- Keep only public assets and the front controller here.
-- Do not place SQLite databases, DB configs, secrets, migrations, source modules, install locks, dumps or logs in this folder.
-- In production, `/api/health` should report `env=production` and `db_driver=mysql`; `db_driver=sqlite` is a failed production configuration.
-- `GET /api/admin/session` should return only the current admin-session boolean used by the static app for admin-only diagnostics and zero-cost admin export access.
-- Export quote/authorize/consume routes must support both client credit-backed authorizations and admin session-backed zero-cost authorizations. Admin tokens stay in PHP session, expire, and are consumed once.
-- `GET /assets/bird-chirp.mp3` is handled in `index.php` and should be returned as `audio/mpeg`.
-- API routes should return through `json_response()`.
-- HTML pages should use `page_response()` from `src/layout.php`.
-- New shared visual styling should go in `site.css`, not page-local inline styles.
-- Inline JavaScript currently lives in `src/layout.php`, `src/account_pages.php` and `src/admin_pages.php`; CSP cleanup should move it to `site.js` in this folder.
+- Amont : modules de [`../src/`](../src/), assets locaux et configuration
+  runtime.
+- Aval : serveur PHP local, wrapper cPanel, navigateur et tests HTTP/Chromium.
 
-## Local server
+## Validation
 
-```bash
-php -d upload_max_filesize=25M -d post_max_size=64M -S 127.0.0.1:8021 -t server-php/public server-php/public/index.php
-```
+- Syntaxe : `php -l server-php/public/index.php`.
+- Headers/runtime : `scripts/test-security-controls.sh`.
+- Routes et packaging :
+  `NICHOIR_REQUIRE_BROWSER=1 scripts/test-cpanel-artifact-http.sh`.
+- Contrat complet : `NICHOIR_REQUIRE_BROWSER=1 scripts/test-all.sh`.
 
-The built-in PHP server must use `index.php` as router script for clean routes.
+## Décisions actées
 
-Local quick links:
+- En développement, le front controller applique les migrations afin de rendre
+  les bases jetables autonomes; en production il vérifie seulement le marqueur
+  afin d'éviter du DDL en trafic.
+- Le CSP utilise des nonces PHP et un bootstrap statique afin de refuser les
+  scripts inline non autorisés.
+- Le chemin admin est configurable et absent des réponses publiques afin de
+  limiter les informations partagées, en complément de l'auth/CSRF.
 
-- `http://127.0.0.1:8021/`
-- `http://127.0.0.1:8021/library`
-- `http://127.0.0.1:8021/gestion-nichoir/login`
-- `http://127.0.0.1:8021/gestion-nichoir#admin-library`
+## Avant de modifier
+
+- Vérifier le contrat source et artefact pour tout nouvel asset.
+- Ajouter un test d'autorisation pour toute route qui sert un fichier privé.
+- Tester production fail-closed si le bootstrap DB/config change.
+
+## Interdits
+
+- Ne jamais placer de secret, DB, dump, config, migration, original ou fichier
+  de test dans ce dossier.
+- Ne pas servir un STL original/échantillonné à un visiteur ou compte client.
+- Ne pas exposer le vrai `NICHOIR_ADMIN_PATH` dans le HTML/JS public.
+- Ne pas ajouter `script-src 'unsafe-inline'` au CSP.

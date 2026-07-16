@@ -11,6 +11,17 @@ require_once __DIR__ . '/stripe.php';
 function render_account_page(): void
 {
     $lang = page_lang();
+    $billingOffers = stripe_offer_catalog(db());
+    $topUpLabel = page_tv('billing_topup_offer', ['credits' => (int) $billingOffers['credits']['credits']], $lang);
+    $subscriptionOfferLabel = static function (string $plan, array $offer) use ($lang): string {
+        $credits = (int) ($offer['credits'] ?? 0);
+        return $credits > 0
+            ? page_tv('billing_subscription_offer', ['plan' => $plan, 'credits' => $credits], $lang)
+            : page_tv('billing_offer_unconfigured', ['plan' => $plan], $lang);
+    };
+    $topUpDisabled = $billingOffers['credits']['configured'] ? '' : ' disabled aria-disabled="true"';
+    $atelierDisabled = $billingOffers['atelier']['configured'] ? '' : ' disabled aria-disabled="true"';
+    $proDisabled = $billingOffers['pro']['configured'] ? '' : ' disabled aria-disabled="true"';
     $clientI18n = json_encode([
         'not_connected' => page_t('not_connected', $lang),
         'none' => page_t('none', $lang),
@@ -35,6 +46,9 @@ function render_account_page(): void
         'resend_sent' => page_t('resend_sent', $lang),
         'resend_denied' => page_t('resend_denied', $lang),
         'profile_saved' => page_t('profile_saved', $lang),
+        'profile_email_pending' => page_t('profile_email_pending', $lang),
+        'email_change_verified' => page_t('email_change_verified', $lang),
+        'verify_new_email_hint' => page_t('verify_new_email_hint', $lang),
         'profile_denied' => page_t('profile_denied', $lang),
         'checkout_redirect' => page_t('checkout_redirect', $lang),
         'checkout_denied' => page_t('checkout_denied', $lang),
@@ -53,6 +67,19 @@ function render_account_page(): void
         'activation_failed' => page_t('activation_failed', $lang),
         'too_many_requests' => page_t('too_many_requests', $lang),
         'invalid_credentials' => page_t('invalid_credentials', $lang),
+        'reauthentication_required' => page_t('reauthentication_required', $lang),
+        'email_verification_failed' => page_t('email_verification_failed', $lang),
+        'email_verification_unavailable' => page_t('email_verification_unavailable', $lang),
+        'email_exists' => page_t('email_exists', $lang),
+        'weak_password' => page_t('weak_password', $lang),
+        'invalid_profile' => page_t('invalid_profile', $lang),
+        'profile_update_failed' => page_t('profile_update_failed', $lang),
+        'billing_legal_required' => page_t('billing_legal_required', $lang),
+        'deletion_request_sent' => page_t('deletion_request_sent', $lang),
+        'deletion_request_failed' => page_t('deletion_request_failed', $lang),
+        'invalid_deletion_confirmation' => page_t('invalid_deletion_confirmation', $lang),
+        'legal_consent_required' => page_t('legal_consent_required', $lang),
+        'legal_policy_unconfigured' => page_t('legal_policy_unconfigured', $lang),
     ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     $accountUser = function_exists('current_user') ? current_user() : null;
     $isAuthenticated = is_array($accountUser);
@@ -64,7 +91,7 @@ function render_account_page(): void
 	        <h1>' . h(page_t($accountTitleKey, $lang)) . '</h1>
 	        <p>' . h(page_t($accountBodyKey, $lang)) . '</p>
 	      </section>
-	      <p class="notice account-status-message" data-account-message role="status">' . h(page_t('account_load_prompt', $lang)) . '</p>
+	      <p id="account-status-message" class="notice account-status-message" data-account-message role="status" aria-live="polite">' . h(page_t('account_load_prompt', $lang)) . '</p>
 ' . (!$isAuthenticated ? '
 	      <section class="account-guest" data-account-guest-shell>
 	        <section class="account-grid">
@@ -117,15 +144,32 @@ function render_account_page(): void
 	      <section class="tab-panel" id="account-profile" data-tab-panel role="tabpanel" aria-labelledby="tab-account-profile">
         <section class="panel">
 	          <h2>' . h(page_t('profile', $lang)) . '</h2>
-	          <form class="client-form profile-form" data-profile-form>
+	          <form class="client-form profile-form" data-profile-form aria-describedby="account-status-message">
 	            <label><span>' . h(page_t('name', $lang)) . '</span><input name="display_name" type="text" maxlength="120"></label>
 	            <label><span>' . h(page_t('email', $lang)) . '</span><input name="email" type="email" required></label>
-	            <label><span>' . h(page_t('new_password', $lang)) . '</span><input name="password" type="password" minlength="8" maxlength="200" placeholder="' . h(page_t('keep_password', $lang)) . '"></label>
+	            <label><span>' . h(page_t('current_password', $lang)) . '</span><input name="current_password" type="password" autocomplete="current-password" aria-describedby="current-password-hint"></label>
+	            <p id="current-password-hint" class="control-note">' . h(page_t('current_password_hint', $lang)) . '</p>
+	            <label><span>' . h(page_t('new_password', $lang)) . '</span><input name="password" type="password" minlength="8" maxlength="200" autocomplete="new-password" placeholder="' . h(page_t('keep_password', $lang)) . '"></label>
 	            <div class="form-actions">
 	              <button type="submit">' . h(page_t('save_profile', $lang)) . '</button>
 	              <button type="button" data-logout>' . h(page_t('logout', $lang)) . '</button>
 	            </div>
 	          </form>
+	          <form class="client-form" data-email-verification-form hidden>
+	            <h3>' . h(page_t('verify_new_email', $lang)) . '</h3>
+	            <p data-pending-email-hint></p>
+	            <label><span>' . h(page_t('code', $lang)) . '</span><input name="code" type="text" inputmode="numeric" minlength="6" maxlength="6" autocomplete="one-time-code" required></label>
+	            <button type="submit">' . h(page_t('verify_email', $lang)) . '</button>
+	          </form>
+          <section class="account-danger-zone" aria-labelledby="deletion-request-title">
+            <h3 id="deletion-request-title">' . h(page_t('deletion_request_title', $lang)) . '</h3>
+            <p>' . h(page_t('deletion_request_body', $lang)) . '</p>
+            <form class="client-form" data-deletion-request-form aria-describedby="account-status-message">
+              <label><span>' . h(page_t('current_password', $lang)) . '</span><input name="current_password" type="password" autocomplete="current-password" required></label>
+              <label><span>' . h(page_t('deletion_confirmation_label', $lang)) . '</span><input name="confirmation" type="text" autocomplete="off" required></label>
+              <button type="submit" class="danger-button">' . h(page_t('deletion_request_submit', $lang)) . '</button>
+            </form>
+          </section>
         </section>
       </section>
 
@@ -152,13 +196,15 @@ function render_account_page(): void
 	        <div class="panel">
 	          <h2>Stripe</h2>
 	          <p>' . h(page_t('stripe_body', $lang)) . '</p>
-          <div class="form-actions billing-actions">
-            <button type="button" data-billing-offer="credits">Credits</button>
-            <button type="button" data-billing-offer="atelier">Atelier</button>
-            <button type="button" data-billing-offer="pro">Pro</button>
+          <div class="form-actions billing-actions" aria-describedby="billing-offer-help">
+            <button type="button" data-billing-offer="credits"' . $topUpDisabled . '>' . h($topUpLabel) . '</button>
+            <button type="button" data-billing-offer="atelier"' . $atelierDisabled . '>' . h($subscriptionOfferLabel('Atelier', $billingOffers['atelier'])) . '</button>
+            <button type="button" data-billing-offer="pro"' . $proDisabled . '>' . h($subscriptionOfferLabel('Pro', $billingOffers['pro'])) . '</button>
 	            <button type="button" data-billing-portal>' . h(page_t('stripe_portal', $lang)) . '</button>
           </div>
-          <p data-checkout-message></p>
+          <p id="billing-offer-help" class="control-note">' . h(page_t('billing_offer_help', $lang)) . '</p>
+          <label class="checkbox-label billing-legal-consent"><input type="checkbox" data-legal-consent> <span>' . h(page_t('billing_legal_consent', $lang)) . ' <a href="' . h(page_path_with_lang('/terms', $lang)) . '">' . h(page_t('footer_terms', $lang)) . '</a> · <a href="' . h(page_path_with_lang('/legal', $lang)) . '">' . h(page_t('footer_legal', $lang)) . '</a></span></label>
+          <p data-checkout-message role="status" aria-live="polite"></p>
         </div>
       </section>
 
@@ -212,7 +258,7 @@ function render_account_page(): void
 	      </div>
 ' : '') . '
 
-	      <script>
+	      <script nonce="' . h(csp_nonce()) . '">
 	      const I18N = ' . ($clientI18n ?: '{}') . ';
 	      const LANG = "' . h($lang) . '";
 	      const t = (key) => I18N[key] || key;
@@ -270,6 +316,8 @@ function render_account_page(): void
         setText("[data-account-credits]", "0");
         setText("[data-account-plan]", t("none"));
         document.querySelector("[data-profile-form]")?.reset();
+        const emailVerificationForm = document.querySelector("[data-email-verification-form]");
+        if (emailVerificationForm) emailVerificationForm.hidden = true;
         setText("[data-billing-plan]", t("none"));
         setText("[data-billing-status]", t("none"));
         setText("[data-billing-period]", "-");
@@ -288,6 +336,16 @@ function render_account_page(): void
 	          activation_failed: t("activation_failed"),
 	          too_many_requests: t("too_many_requests"),
 	          invalid_credentials: t("invalid_credentials"),
+	          reauthentication_required: t("reauthentication_required"),
+	          email_verification_failed: t("email_verification_failed"),
+	          email_verification_unavailable: t("email_verification_unavailable"),
+	          email_exists: t("email_exists"),
+	          weak_password: t("weak_password"),
+	          invalid_profile: t("invalid_profile"),
+	          profile_update_failed: t("profile_update_failed"),
+              invalid_deletion_confirmation: t("invalid_deletion_confirmation"),
+              legal_consent_required: t("legal_consent_required"),
+              legal_policy_unconfigured: t("legal_policy_unconfigured"),
 	        };
 	        return labels[code] || code;
 	      }
@@ -306,7 +364,13 @@ function render_account_page(): void
           setText("[data-account-credits]", account.user.credits);
           setText("[data-account-plan]", account.user.subscription_status);
           document.querySelector("[data-profile-form] [name=display_name]").value = account.user.display_name || "";
-          document.querySelector("[data-profile-form] [name=email]").value = account.user.email || "";
+          document.querySelector("[data-profile-form] [name=email]").value = account.user.pending_email || account.user.email || "";
+          const emailVerificationForm = document.querySelector("[data-email-verification-form]");
+          if (emailVerificationForm) {
+            emailVerificationForm.hidden = !account.user.pending_email;
+            const hint = emailVerificationForm.querySelector("[data-pending-email-hint]");
+            if (hint) hint.textContent = t("verify_new_email_hint").replace("{email}", account.user.pending_email || "");
+          }
 	          const ledger = await api("/api/credits/ledger");
 	          document.querySelector("[data-ledger-rows]").innerHTML = ledger.ledger.length
 	            ? ledger.ledger.map((item) => row([item.delta, item.reason, item.reference || "-", fmtDate(item.created_at)])).join("")
@@ -444,31 +508,74 @@ function render_account_page(): void
           const body = {
             display_name: data.get("display_name"),
             email: data.get("email"),
+            current_password: data.get("current_password"),
           };
           if (data.get("password")) body.password = data.get("password");
-          await api("/api/profile", {
+	          const payload = await api("/api/profile", {
             method: "POST",
             body: JSON.stringify(body),
           });
           event.currentTarget.querySelector("[name=password]").value = "";
-	          document.querySelector("[data-account-message]").textContent = t("profile_saved");
+	          event.currentTarget.querySelector("[name=current_password]").value = "";
+	          document.querySelector("[data-account-message]").textContent = payload.requires_email_verification ? t("profile_email_pending") : t("profile_saved");
 	          await loadAccount();
 	        } catch (err) {
-	          document.querySelector("[data-account-message]").textContent = `${t("profile_denied")}: ${err.message || err}`;
+	          document.querySelector("[data-account-message]").textContent = `${t("profile_denied")}: ${readableError(err)}`;
 	        }
+      });
+
+	      document.querySelector("[data-email-verification-form]")?.addEventListener("submit", async (event) => {
+	        event.preventDefault();
+	        const data = new FormData(event.currentTarget);
+	        try {
+	          await api("/api/profile/verify-email", {
+	            method: "POST",
+	            body: JSON.stringify({ code: data.get("code") }),
+	          });
+	          event.currentTarget.reset();
+	          document.querySelector("[data-account-message]").textContent = t("email_change_verified");
+	          await loadAccount();
+	        } catch (err) {
+	          document.querySelector("[data-account-message]").textContent = `${t("profile_denied")}: ${readableError(err)}`;
+	        }
+	      });
+
+      document.querySelector("[data-deletion-request-form]")?.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        try {
+          await api("/api/account/deletion-request", {
+            method: "POST",
+            body: JSON.stringify({
+              current_password: data.get("current_password"),
+              confirmation: data.get("confirmation"),
+            }),
+          });
+          event.currentTarget.reset();
+          document.querySelector("[data-account-message]").textContent = t("deletion_request_sent");
+          await loadTickets();
+        } catch (err) {
+          document.querySelector("[data-account-message]").textContent = `${t("deletion_request_failed")}: ${readableError(err)}`;
+        }
       });
 
       document.querySelectorAll("[data-billing-offer]").forEach((button) => {
         button.addEventListener("click", async () => {
+          const consent = document.querySelector("[data-legal-consent]");
+          if (!consent?.checked) {
+            document.querySelector("[data-checkout-message]").textContent = t("billing_legal_required");
+            consent?.focus();
+            return;
+          }
           try {
             const payload = await api("/api/checkout/stripe-link", {
               method: "POST",
-              body: JSON.stringify({ offer: button.dataset.billingOffer }),
+              body: JSON.stringify({ offer: button.dataset.billingOffer, legal_consent: true }),
             });
 	            document.querySelector("[data-checkout-message]").textContent = `${t("checkout_redirect")} ${payload.offer}...`;
 	            window.location.href = payload.checkout_url;
 	          } catch (err) {
-	            document.querySelector("[data-checkout-message]").textContent = `${t("checkout_denied")}: ${err.message || err}`;
+	            document.querySelector("[data-checkout-message]").textContent = `${t("checkout_denied")}: ${readableError(err)}`;
 	          }
         });
       });

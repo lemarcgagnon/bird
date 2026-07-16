@@ -1,51 +1,62 @@
-# Nichoir16 historical FastAPI license API
+# Prototype FastAPI historique
 
-This folder is the old FastAPI/SQLite prototype used to test login and license authorization before the PHP platform existed.
+## Rôle
 
-Current status: secondary reference only. The active backend is `server-php/`, which now owns accounts, credits, product-code export billing, library decor billing, admin reporting, public pages, API, Stripe, tickets, contact email and deployment.
+Conserver le prototype Python/SQLite qui a servi à valider login et licence
+avant la plateforme PHP.
 
-## Structure
+## Pourquoi ce module existe
 
-- `app/`: FastAPI prototype code. See `app/README.md`.
-- `.env.example`: optional local development example for this historical prototype only.
-- `requirements.txt`: Python dependencies for this prototype.
+Il garde une trace exécutable des premières décisions d'autorisation sans
+confondre ce prototype avec le backend livré.
 
-## Local use if needed
+## Ne fait PAS
 
-Copy `.env.example` to `.env` only when you need to override the defaults from `app/settings.py`. This is for the historical prototype, not for the PHP/Namecheap production app.
+- Ne sert aucune route du produit actif.
+- Ne possède plus les comptes, crédits, paiements, exports ou bibliothèque.
+- N'entre pas dans l'artefact cPanel.
 
-```bash
-cd /home/marc/Documents/nichoir16/server
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-```
+## Interface publique
 
-Optional `.env` for dev bootstrap:
+- `GET /health`, `POST /auth/login`, `GET /license/status` : API historique.
+- `POST /dev/bootstrap` : bootstrap local uniquement lorsque
+  `ALLOW_DEV_BOOTSTRAP=true`.
 
-```text
-ALLOW_DEV_BOOTSTRAP=true
-CORS_ORIGINS=http://127.0.0.1:8016
-DATABASE_URL=sqlite:///./nichoir16.db
-```
+## Fichiers repères
 
-Start the prototype:
+- [`app/`](app/) : code FastAPI historique.
+- [`requirements.txt`](requirements.txt) : dépendances Python du prototype.
+- [`.env.example`](.env.example) : configuration de développement historique.
 
-```bash
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8018
-```
+## Dépendances
 
-SQLite creates `nichoir16.db` in this folder on first startup.
+- Amont : Python, FastAPI, SQLAlchemy et SQLite propres à ce dossier.
+- Aval : aucun consommateur du produit actif; usage manuel de référence
+  seulement.
 
-## Endpoints
+## Validation
 
-- `GET /health`
-- `POST /dev/bootstrap` when `ALLOW_DEV_BOOTSTRAP=true`
-- `POST /auth/login`
-- `GET /license/status` with a bearer token
+- Aucun test automatisé maintenu n'est configuré pour ce prototype.
+- Smoke manuel optionnel :
+  `cd server && ALLOW_DEV_BOOTSTRAP=true uvicorn app.main:app --reload --host 127.0.0.1 --port 8018`.
+- La gate active `scripts/test-all.sh` ne dépend pas de ce serveur.
 
-The prototype may define local bootstrap credentials in `settings.py`. Treat them as development-only and do not copy them into production docs, public assets or release artifacts.
+## Décisions actées
 
-## Boundary
+- Garder ce prototype isolé afin de préserver l'historique sans créer un second
+  backend à maintenir.
+- Diriger toute évolution produit vers `../server-php/` car c'est la plateforme
+  compatible avec le déploiement cible.
 
-Do not add new product logic here unless the project explicitly reactivates this FastAPI prototype. New account, billing, credit and export authorization work belongs in `server-php/`.
+## Avant de modifier
+
+- Confirmer explicitement que le prototype est réactivé avant d'y investir du
+  travail.
+- Vérifier qu'aucun changement ne crée une dépendance depuis `app/` ou
+  `server-php/`.
+
+## Interdits
+
+- Ne pas ajouter ici de logique produit, facturation ou autorisation active.
+- Ne jamais copier les credentials de bootstrap dans les docs ou artefacts.
+- Ne pas présenter cette API comme le backend de production.

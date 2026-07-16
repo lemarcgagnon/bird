@@ -16,10 +16,18 @@ function handle_admin_login(): void
         page_response('Admin', '<section class="page-title"><h1>Connexion admin</h1><p>Session invalide. Recharge la page.</p></section>', admin_login_path(), 403);
         return;
     }
+    $pdo = db();
+    if (!admin_login_rate_allowed($pdo)) {
+        if (function_exists('app_log')) {
+            app_log($pdo, 'security', 'admin', 'rate_limit_triggered', 'Rate limit connexion admin atteint', [], null, 429);
+        }
+        header('Location: ' . admin_login_path() . '?rate_limited=1');
+        return;
+    }
     $password = (string) ($_POST['password'] ?? '');
     if (!admin_verify_password($password)) {
         if (function_exists('app_log')) {
-            app_log(db(), 'security', 'admin', 'admin_login_failed', 'Connexion admin refusee', [], null, 403);
+            app_log($pdo, 'security', 'admin', 'admin_login_failed', 'Connexion admin refusee', [], null, 403);
         }
         header('Location: ' . admin_login_path() . '?error=1');
         return;
@@ -374,10 +382,36 @@ function admin_update_stripe_settings(PDO $pdo): void
     $priceCredits = trim((string) ($_POST['stripe_price_credits'] ?? ''));
     $priceAtelier = trim((string) ($_POST['stripe_price_atelier'] ?? ''));
     $pricePro = trim((string) ($_POST['stripe_price_pro'] ?? ''));
-    $creditsQuantity = max(1, (int) ($_POST['stripe_credits_quantity'] ?? 50));
+    $parseQuantity = static function (mixed $value, bool $allowBlank = false): ?int {
+        $raw = trim((string) $value);
+        if ($raw === '') {
+            return $allowBlank ? 0 : null;
+        }
+        if (!ctype_digit($raw)) {
+            return null;
+        }
+        $quantity = (int) $raw;
+        return $quantity >= 1 && $quantity <= STRIPE_MAX_CREDIT_QUANTITY ? $quantity : null;
+    };
+    $creditsQuantity = $parseQuantity($_POST['stripe_credits_quantity'] ?? '50');
+    $atelierCreditsQuantity = $parseQuantity($_POST['stripe_atelier_credits_quantity'] ?? '', true);
+    $proCreditsQuantity = $parseQuantity($_POST['stripe_pro_credits_quantity'] ?? '', true);
 
     if (!preg_match('/^[a-z]{3}$/', $currency)) {
         header('Location: ' . admin_redirect_url(['notice' => 'stripe_devise_invalide']));
+        return;
+    }
+    if ($creditsQuantity === null
+        || $atelierCreditsQuantity === null
+        || $proCreditsQuantity === null
+        || ($priceAtelier !== '' && $atelierCreditsQuantity < 1)
+        || ($pricePro !== '' && $proCreditsQuantity < 1)) {
+        header('Location: ' . admin_redirect_url(['notice' => 'stripe_credits_invalides']));
+        return;
+    }
+    $subscriptionPrices = array_values(array_filter([$priceAtelier, $pricePro], static fn (string $price): bool => $price !== ''));
+    if (count($subscriptionPrices) !== count(array_unique($subscriptionPrices))) {
+        header('Location: ' . admin_redirect_url(['notice' => 'stripe_prix_abonnement_duplique']));
         return;
     }
     if ($enabled === '1' && ($priceCredits === '' && $priceAtelier === '' && $pricePro === '')) {
@@ -397,7 +431,15 @@ function admin_update_stripe_settings(PDO $pdo): void
     setting_set($pdo, 'stripe_price_atelier', $priceAtelier);
     setting_set($pdo, 'stripe_price_pro', $pricePro);
     setting_set($pdo, 'stripe_credits_quantity', (string) $creditsQuantity);
-    audit_admin_action($pdo, null, 'update_stripe_settings', null, $enabled . ':' . $currency);
+    setting_set($pdo, 'stripe_atelier_credits_quantity', (string) $atelierCreditsQuantity);
+    setting_set($pdo, 'stripe_pro_credits_quantity', (string) $proCreditsQuantity);
+    audit_admin_action(
+        $pdo,
+        null,
+        'update_stripe_settings',
+        null,
+        $enabled . ':' . $currency . ':credits=' . $creditsQuantity . ':atelier=' . $atelierCreditsQuantity . ':pro=' . $proCreditsQuantity
+    );
     header('Location: ' . admin_redirect_url(['notice' => 'stripe_modifie']));
 }
 
@@ -417,14 +459,16 @@ function admin_update_library_settings(PDO $pdo): void
     try {
         $stlMaxMb = max(1, min(LIBRARY_MAX_STL_MB, (int) ($_POST['library_stl_upload_max_mb'] ?? LIBRARY_DEFAULT_MAX_STL_MB)));
         $imageMaxMb = max(1, min(LIBRARY_MAX_IMAGE_MB, (int) ($_POST['library_image_upload_max_mb'] ?? LIBRARY_DEFAULT_MAX_IMAGE_MB)));
+        $stlMaxTriangles = max(1000, min(LIBRARY_MAX_STL_TRIANGLES, (int) ($_POST['library_stl_upload_max_triangles'] ?? LIBRARY_DEFAULT_MAX_STL_TRIANGLES)));
         $storageDir = library_admin_config_path((string) ($_POST['library_storage_dir'] ?? ''), library_storage_dir());
         $appImageDir = library_admin_config_path((string) ($_POST['library_app_image_dir'] ?? ''), library_app_image_dir());
 
         setting_set($pdo, 'library_stl_upload_max_mb', (string) $stlMaxMb);
         setting_set($pdo, 'library_image_upload_max_mb', (string) $imageMaxMb);
+        setting_set($pdo, 'library_stl_upload_max_triangles', (string) $stlMaxTriangles);
         setting_set($pdo, 'library_storage_dir', $storageDir);
         setting_set($pdo, 'library_app_image_dir', $appImageDir);
-        audit_admin_action($pdo, null, 'update_library_settings', $stlMaxMb, 'stl=' . $stlMaxMb . ':image=' . $imageMaxMb);
+        audit_admin_action($pdo, null, 'update_library_settings', $stlMaxMb, 'stl=' . $stlMaxMb . ':triangles=' . $stlMaxTriangles . ':image=' . $imageMaxMb);
         header('Location: ' . admin_redirect_url(['notice' => 'library_settings_updated']) . '#admin-settings');
     } catch (Throwable) {
         header('Location: ' . admin_redirect_url(['notice' => 'library_settings_invalid']) . '#admin-settings');
@@ -449,6 +493,7 @@ function admin_upload_library_item(PDO $pdo): void
         'failed' => $failedCount,
         'failures' => array_slice($result['failed'], 0, 10),
         'app_stl_upload_max_mb' => library_stl_upload_max_mb($pdo),
+        'app_stl_upload_max_triangles' => library_stl_upload_max_triangles($pdo),
         'app_image_upload_max_mb' => library_image_upload_max_mb($pdo),
         'library_storage_dir' => library_storage_dir(),
         'library_app_image_dir' => library_app_image_dir(),

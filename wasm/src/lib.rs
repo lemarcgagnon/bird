@@ -1704,10 +1704,11 @@ fn deco_length_control(
 
 fn choice_button(label: &str, key: &str, value: &str, current: &str) -> String {
     format!(
-        r#"<button class="choice {}" data-choice="{}" data-value="{}">{}</button>"#,
+        r#"<button class="choice {}" data-choice="{}" data-value="{}" type="button" aria-pressed="{}">{}</button>"#,
         active_str(current, value),
         html_escape(key),
         html_escape(value),
+        if current == value { "true" } else { "false" },
         html_escape(label),
     )
 }
@@ -8390,9 +8391,8 @@ pub fn render_app_html(input: &str) -> String {
         plan_svg_or_png = html_escape(t(lang, "plan_svg_or_png")),
     );
     let view_controls = format!(
-        r#"<div class="viewer-controls" aria-label="{}"><div class="viewer-control-group"><p>{}</p><div class="choices">{}{}{}{}</div></div>{}</div>"#,
+        r#"<details class="viewer-controls"><summary>{}</summary><div class="viewer-control-group"><div class="choices">{}{}{}{}</div></div>{}</details>"#,
         html_escape(t(lang, "viewer_controls_aria")),
-        t(lang, "view_mode"),
         choice_button(t(lang, "solid"), "mode", "solid", &p.mode),
         choice_button(t(lang, "wireframe"), "mode", "wireframe", &p.mode),
         choice_button(t(lang, "xray"), "mode", "xray", &p.mode),
@@ -8525,26 +8525,26 @@ pub fn render_app_html(input: &str) -> String {
     {unit_in}
   </div>
 
-  <nav class="tabs menu-step-tabs">
-    <button data-tab="dim">{tab_dim}</button>
-    <button data-tab="decor">{tab_decor}</button>
-    <button data-tab="calcs">{tab_calcs}</button>
-    <button data-tab="plan">{tab_plan}</button>
+  <nav class="tabs menu-step-tabs" role="tablist" aria-label="{menu_kicker_title}">
+    <button id="app-tab-dim" data-tab="dim" type="button" role="tab" aria-selected="true" aria-controls="app-panel-dim" tabindex="0">{tab_dim}</button>
+    <button id="app-tab-decor" data-tab="decor" type="button" role="tab" aria-selected="false" aria-controls="app-panel-decor" tabindex="-1">{tab_decor}</button>
+    <button id="app-tab-calcs" data-tab="calcs" type="button" role="tab" aria-selected="false" aria-controls="app-panel-calcs" tabindex="-1">{tab_calcs}</button>
+    <button id="app-tab-plan" data-tab="plan" type="button" role="tab" aria-selected="false" aria-controls="app-panel-plan" tabindex="-1">{tab_plan}</button>
   </nav>
 
   <div class="tab-scroll menu-scroll">
-    <section data-panel="dim" class="control-section">
+    <section id="app-panel-dim" data-panel="dim" class="control-section" role="tabpanel" aria-labelledby="app-tab-dim">
       <details class="menu-section" open><summary class="menu-section-summary"><h2>{heading_body}</h2></summary><div class="menu-section-body">{body_controls}</div></details>
       <details class="menu-section" open><summary class="menu-section-summary"><h2>{heading_roof}</h2></summary><div class="menu-section-body">{roof_controls}</div></details>
       <details class="menu-section" open><summary class="menu-section-summary"><h2>{heading_wall_mount}</h2></summary><div class="menu-section-body">{wall_mount_controls}</div></details>
       <details class="menu-section" open><summary class="menu-section-summary"><h2>{heading_door}</h2></summary><div class="menu-section-body">{door_controls}</div></details>
     </section>
 
-    <section data-panel="decor" class="control-section">
+    <section id="app-panel-decor" data-panel="decor" class="control-section" role="tabpanel" aria-labelledby="app-tab-decor" hidden>
       <details class="menu-section" open><summary class="menu-section-summary"><h2>{heading_decor}</h2></summary><div class="menu-section-body">{deco_controls}</div></details>
     </section>
 
-    <section data-panel="calcs" class="control-section">
+    <section id="app-panel-calcs" data-panel="calcs" class="control-section" role="tabpanel" aria-labelledby="app-tab-calcs" hidden>
       <details class="menu-section" open><summary class="menu-section-summary"><h2>{heading_calcs}</h2></summary><div class="menu-section-body">
       <div class="stat-row"><span>{volume_ext}</span><strong>{ext} {volume_unit}</strong></div>
       <div class="stat-row"><span>{volume_int}</span><strong>{int} {volume_unit}</strong></div>
@@ -8568,7 +8568,7 @@ pub fn render_app_html(input: &str) -> String {
       </div></details>
     </section>
 
-    <section data-panel="plan" class="control-section">
+    <section id="app-panel-plan" data-panel="plan" class="control-section" role="tabpanel" aria-labelledby="app-tab-plan" hidden>
       <details class="menu-section" open><summary class="menu-section-summary"><h2>{heading_cut_plan}</h2></summary><div class="menu-section-body">
       {panel_controls}
       {plan_stats}
@@ -8894,7 +8894,7 @@ mod tests {
     fn render_app_html_owns_app_shell_structure() {
         let html = render_app_html(&default_params_json());
         let nav = html
-            .split(r#"<nav class="tabs menu-step-tabs">"#)
+            .split(r#"<nav class="tabs menu-step-tabs" role="tablist""#)
             .nth(1)
             .and_then(|tail| tail.split("</nav>").next())
             .expect("tab nav should render");
@@ -8904,6 +8904,10 @@ mod tests {
         assert!(html.contains(r#"<details class="menu-section" open>"#));
         assert!(html.contains(r#"class="account-tab-button menu-account-button""#));
         assert!(html.contains(r#"data-action="jump-plan-downloads""#));
+        assert!(html.contains(r#"role="tab" aria-selected="true""#));
+        assert!(html.contains(r#"role="tabpanel" aria-labelledby="app-tab-dim""#));
+        assert!(html.contains(r#"type="button" aria-pressed="true""#));
+        assert!(html.contains(r#"<details class="viewer-controls">"#));
         assert!(!nav.contains("account-modal-open"));
     }
 

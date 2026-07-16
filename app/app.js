@@ -46,6 +46,10 @@ const PHP_BASE = detectPhpBase();
 localStorage.removeItem('nichoir-auth-token');
 const MESH_REPORT_STORAGE_KEY = 'nichoir-last-mesh-report';
 const MAX_DECO_FILE_BYTES = 2 * 1024 * 1024;
+const MAX_DECO_STL_FILE_BYTES = 25 * 1024 * 1024;
+const MAX_DECO_STL_TRIANGLES = 500000;
+const MAX_EXPORT_BINARY_BYTES = 100 * 1024 * 1024;
+const MAX_EXPORT_ZIP_BYTES = 50 * 1024 * 1024;
 const DECO_SIZE_MIN_MM = 5;
 const DECO_SIZE_MAX_MM = 400;
 const DECO_TARGET_KEYS = ['front', 'back', 'left', 'right', 'roofL', 'roofR'];
@@ -978,12 +982,13 @@ async function loadDecoFile(file) {
     });
     return false;
   }
-  if (!kind.isStl && file.size > MAX_DECO_FILE_BYTES) {
+  const sourceLimit = kind.isStl ? MAX_DECO_STL_FILE_BYTES : MAX_DECO_FILE_BYTES;
+  if (file.size > sourceLimit) {
     setDecoStatus(tr('decor_too_large'), 'warn');
     debugStlLog('file rejected: too large', {
       name: file.name,
       size: file.size,
-      sizeLimit: MAX_DECO_FILE_BYTES,
+      sizeLimit: sourceLimit,
       isStl: kind.isStl,
     });
     return false;
@@ -994,6 +999,9 @@ async function loadDecoFile(file) {
     if (kind.isStl) {
       const bytes = new Uint8Array(await file.arrayBuffer());
       if (!bytes.byteLength) throw new Error('stl_empty');
+      const diagnostics = stlByteDiagnostics(bytes);
+      const triangleCount = diagnostics.binaryTriangleCount ?? (new TextDecoder().decode(bytes).match(/\bfacet\s+normal\b/gi) || []).length;
+      if (triangleCount <= 0 || triangleCount > MAX_DECO_STL_TRIANGLES) throw new Error('stl_triangle_limit');
       debugStlLog('stl bytes read', {
         name: file.name,
         ...stlByteDiagnostics(bytes),
@@ -1668,87 +1676,6 @@ function renderDecorLibraryStlGeometry(target, geometry, options = {}) {
   return controller;
 }
 
-function renderDecorLibraryStlPayload(target, payload, options = {}) {
-  return renderDecorLibraryStlGeometry(target, buildLibraryPreviewGeometry(payload.mesh_triangles || []), options);
-}
-
-async function renderDecorLibraryOriginalStl(target, item, options = {}) {
-  const itemId = Number(item?.id || 0);
-  const sources = [];
-  if (itemId) {
-    sources.push({
-      source: 'php_original_stl_preview',
-      url: phpUrl(`/api/library/stl-original-preview?item_id=${encodeURIComponent(itemId)}`),
-    });
-  }
-  if (item?.app_original_url) {
-    sources.push({
-      source: 'app_original_mirror',
-      url: new URL(item.app_original_url, window.location.href).toString(),
-    });
-  }
-  if (!sources.length) return false;
-
-  let lastError = null;
-  for (const source of sources) {
-    try {
-      const response = await fetch(source.url, { credentials: 'include' });
-      if (!response.ok) throw new Error(response.statusText || 'original_stl_load_failed');
-      const bytes = await response.arrayBuffer();
-      const triangles = parseDecorLibraryStlBytes(bytes, DECO_LIBRARY_ALL_TRIANGLES);
-      const geometry = buildLibraryPreviewGeometry(triangles);
-      if (!geometry) throw new Error('original_stl_parse_failed');
-      renderDecorLibraryStlGeometry(target, geometry, {
-        ...options,
-        showEdges: triangles.length <= 60000,
-      });
-      debugStlLog('decor library original STL rendered in WASM preview', {
-        itemId: item.id,
-        bytes: bytes.byteLength,
-        triangles: triangles.length,
-        source: source.source,
-        url: source.url,
-        untouched: true,
-      });
-      return true;
-    } catch (err) {
-      lastError = err;
-      debugStlLog('decor library original STL source failed in WASM preview', {
-        itemId: item.id,
-        source: source.source,
-        url: source.url,
-        error: err?.message || String(err),
-      });
-    }
-  }
-  throw lastError || new Error('original_stl_preview_failed');
-}
-
-async function renderDecorLibraryStlPreviews(container) {
-  const targets = Array.from(container.querySelectorAll('[data-deco-library-stl-preview]'));
-  await Promise.all(targets.map(async (target) => {
-    const itemId = Number(target.dataset.decoLibraryStlPreview || 0);
-    if (!itemId || target.dataset.previewRendered === '1') return;
-    target.dataset.previewRendered = '1';
-    try {
-      const payload = await apiRequest(`/api/library/stl-preview?item_id=${encodeURIComponent(itemId)}`);
-      renderDecorLibraryStlPayload(target, payload);
-      debugStlLog('decor library STL preview rendered in WASM panel', {
-        itemId,
-        sampled_triangles: payload.sampled_triangles,
-        bbox: payload.bbox,
-      });
-    } catch (err) {
-      target.textContent = tr('decor_library_error', { error: 'preview' });
-      target.classList.add('deco-library-stl-error');
-      debugStlLog('decor library STL preview failed in WASM panel', {
-        itemId,
-        error: err?.message || String(err),
-      });
-    }
-  }));
-}
-
 function renderDecorLibraryItems(items = []) {
   if (!items.length) {
     return `<p class="control-note">${escapeHtml(tr('decor_library_empty'))}</p>`;
@@ -1814,10 +1741,32 @@ function ensureDecorLibraryPreviewModal(panel) {
     modal.querySelector('[data-deco-library-preview-stage]')?.replaceChildren();
     const status = modal.querySelector('[data-deco-library-preview-status]');
     if (status) status.textContent = '';
+    if (modal._previousFocus && document.contains(modal._previousFocus)) modal._previousFocus.focus();
+    modal._previousFocus = null;
   };
   modal.addEventListener('click', (event) => {
     if (event.target === modal || event.target.closest('[data-deco-library-preview-close]')) {
       close();
+    }
+  });
+  modal.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      close();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const focusable = Array.from(modal.querySelectorAll('button, [href], [tabindex]:not([tabindex="-1"])'))
+      .filter((item) => !item.disabled && !item.hidden);
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
     }
   });
   modal.querySelector('[data-deco-library-preview-download]')?.addEventListener('click', async (event) => {
@@ -1862,8 +1811,10 @@ async function openDecorLibraryPreviewModal(panel, itemId) {
   const status = modal.querySelector('[data-deco-library-preview-status]');
   const meta = modal.querySelector('[data-deco-library-preview-meta]');
   const title = modal.querySelector('#deco-library-preview-title');
+  modal._previousFocus = document.activeElement;
   modal.dataset.itemId = String(item.id);
   modal.hidden = false;
+  modal.querySelector('[data-deco-library-preview-close]')?.focus();
   if (title) title.textContent = item.title || item.original_filename || tr('decor_library_preview_title');
   if (meta) {
     meta.textContent = `${item.original_filename || ''} · ${formatFileSize(item.file_size_bytes)} · ${formatCreditText(item.cost)}`;
@@ -1875,55 +1826,23 @@ async function openDecorLibraryPreviewModal(panel, itemId) {
   }
   if (status) status.textContent = '';
   debugStlLog('decor library preview modal opened', { itemId: item.id });
-  try {
-    let renderedOriginal = false;
-    if (stage && item.app_original_url) {
-      try {
-        stage.replaceChildren();
-        renderedOriginal = await renderDecorLibraryOriginalStl(stage, item, {
-          controls: true,
-          minWidth: 280,
-          minHeight: 320,
-          distanceMultiplier: 2.0,
-        });
-      } catch (originalErr) {
-        debugStlLog('decor library original STL preview failed, falling back to API mesh', {
-          itemId: item.id,
-          url: item.app_original_url,
-          error: originalErr?.message || String(originalErr),
-        });
-      }
-    }
-    let payload = null;
-    if (!renderedOriginal) {
-      payload = await apiRequest(`/api/library/stl-preview?item_id=${encodeURIComponent(item.id)}&detail=high`);
-      if (stage) {
-        stage.replaceChildren();
-        renderDecorLibraryStlPayload(stage, payload, {
-          controls: true,
-          minWidth: 280,
-          minHeight: 320,
-          distanceMultiplier: 2.0,
-        });
-      }
-    }
-    debugStlLog('decor library preview modal rendered', {
-      itemId: item.id,
-      source: renderedOriginal ? 'local_original_stl' : 'api_preview_mesh',
-      sampled_triangles: payload?.sampled_triangles || null,
-      bbox: payload?.bbox || null,
-    });
-  } catch (err) {
-    if (stage) {
+  if (stage) {
+    const previewImage = document.createElement('img');
+    previewImage.className = 'deco-library-preview-image';
+    previewImage.src = phpUrl(item.thumbnail_url || `/api/library/thumbnail?item_id=${encodeURIComponent(item.id)}`);
+    previewImage.alt = `${tr('decor_library_preview_title')} ${item.title || item.original_filename || ''}`;
+    previewImage.addEventListener('error', () => {
       stage.textContent = tr('decor_library_error', { error: 'preview' });
       stage.classList.add('deco-library-stl-error');
-    }
-    if (status) status.textContent = tr('decor_library_error', { error: err?.message || err });
-    debugStlLog('decor library preview modal failed', {
-      itemId: item.id,
-      error: err?.message || String(err),
-    });
+      if (status) status.textContent = tr('decor_library_error', { error: 'preview' });
+      debugStlLog('decor library PNG preview failed', { itemId: item.id });
+    }, { once: true });
+    stage.replaceChildren(previewImage);
   }
+  debugStlLog('decor library preview modal rendered', {
+    itemId: item.id,
+    source: 'png_thumbnail',
+  });
 }
 
 async function loadDecorLibraryPanel() {
@@ -2581,6 +2500,8 @@ async function exportBinaryAuthorized(filename, type, productCode, producer, emp
       setExportStatus(emptyMessage, 'warn');
       return false;
     }
+    const binaryLimit = productCode === 'panels_zip' ? MAX_EXPORT_ZIP_BYTES : MAX_EXPORT_BINARY_BYTES;
+    if (bytes.byteLength > binaryLimit) throw new Error('export_size_limit');
     download(bytes, filename, type);
     const consumed = await consumeExport(auth.authorization);
     const credits = consumed?.user?.credits ?? accountState.user?.credits;
@@ -3949,19 +3870,42 @@ function renderViewer() {
 
 function updateTabs() {
   root.querySelectorAll('[data-tab]').forEach((button) => {
-    button.classList.toggle('active', button.dataset.tab === activeTab);
+    const selected = button.dataset.tab === activeTab;
+    button.classList.toggle('active', selected);
+    button.setAttribute('aria-selected', selected ? 'true' : 'false');
+    button.tabIndex = selected ? 0 : -1;
   });
   root.querySelectorAll('[data-panel]').forEach((panel) => {
-    panel.classList.toggle('active', panel.dataset.panel === activeTab);
+    const selected = panel.dataset.panel === activeTab;
+    panel.classList.toggle('active', selected);
+    panel.hidden = !selected;
   });
 }
 
 function bindTabs() {
-  root.querySelectorAll('[data-tab]').forEach((button) => {
+  const tabs = Array.from(root.querySelectorAll('[data-tab]'));
+  const activate = (button, focus = false) => {
+    if (!button) return;
+    activeTab = button.dataset.tab;
+    updateTabs();
+    renderPlanPreview();
+    if (focus) button.focus();
+  };
+  tabs.forEach((button) => {
     button.addEventListener('click', () => {
-      activeTab = button.dataset.tab;
-      updateTabs();
-      renderPlanPreview();
+      activate(button);
+    });
+    button.addEventListener('keydown', (event) => {
+      const index = tabs.indexOf(button);
+      let next = null;
+      if (event.key === 'ArrowRight') next = tabs[(index + 1) % tabs.length];
+      if (event.key === 'ArrowLeft') next = tabs[(index - 1 + tabs.length) % tabs.length];
+      if (event.key === 'Home') next = tabs[0];
+      if (event.key === 'End') next = tabs[tabs.length - 1];
+      if (next) {
+        event.preventDefault();
+        activate(next, true);
+      }
     });
   });
   updateTabs();

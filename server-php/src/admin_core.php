@@ -6,6 +6,13 @@ require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/helpers.php';
 
+const ADMIN_SESSION_IDLE_SECONDS = 1800;
+const ADMIN_SESSION_ABSOLUTE_SECONDS = 43200;
+const ADMIN_SESSION_ROTATE_SECONDS = 900;
+const ADMIN_LOGIN_IP_LIMIT = 10;
+const ADMIN_LOGIN_GLOBAL_LIMIT = 60;
+const ADMIN_LOGIN_WINDOW_SECONDS = 900;
+
 function admin_summary(): array
 {
     $pdo = db();
@@ -86,7 +93,46 @@ function admin_path_is_admin(string $path): bool
 function admin_logged_in(): bool
 {
     app_secure_session_start();
-    return !empty($_SESSION['nichoir_admin_authenticated']);
+    if (empty($_SESSION['nichoir_admin_authenticated'])) {
+        return false;
+    }
+
+    $now = time();
+    $loginAt = (int) ($_SESSION['nichoir_admin_login_at'] ?? 0);
+    $lastSeenAt = (int) ($_SESSION['nichoir_admin_last_seen_at'] ?? $loginAt);
+    if ($loginAt <= 0
+        || ($now - $loginAt) > ADMIN_SESSION_ABSOLUTE_SECONDS
+        || ($now - $lastSeenAt) > ADMIN_SESSION_IDLE_SECONDS) {
+        admin_mark_logged_out();
+        return false;
+    }
+
+    $rotatedAt = (int) ($_SESSION['nichoir_admin_rotated_at'] ?? $loginAt);
+    if (($now - $rotatedAt) > ADMIN_SESSION_ROTATE_SECONDS) {
+        session_regenerate_id(true);
+        $_SESSION['nichoir_admin_rotated_at'] = $now;
+    }
+    $_SESSION['nichoir_admin_last_seen_at'] = $now;
+    return true;
+}
+
+function admin_login_rate_allowed(PDO $pdo): bool
+{
+    $globalAllowed = auth_rate_limit_hit(
+        $pdo,
+        'admin:login:global',
+        'single-admin-login',
+        ADMIN_LOGIN_GLOBAL_LIMIT,
+        ADMIN_LOGIN_WINDOW_SECONDS
+    );
+    $ipAllowed = auth_rate_limit_hit(
+        $pdo,
+        'admin:login:ip',
+        auth_client_ip(),
+        ADMIN_LOGIN_IP_LIMIT,
+        ADMIN_LOGIN_WINDOW_SECONDS
+    );
+    return $globalAllowed && $ipAllowed;
 }
 
 function admin_password_hash_value(): string
@@ -111,12 +157,20 @@ function admin_mark_logged_in(): void
     session_regenerate_id(true);
     $_SESSION['nichoir_admin_authenticated'] = true;
     $_SESSION['nichoir_admin_login_at'] = time();
+    $_SESSION['nichoir_admin_last_seen_at'] = time();
+    $_SESSION['nichoir_admin_rotated_at'] = time();
 }
 
 function admin_mark_logged_out(): void
 {
     app_secure_session_start();
-    unset($_SESSION['nichoir_admin_authenticated'], $_SESSION['nichoir_admin_login_at'], $_SESSION['admin_csrf']);
+    unset(
+        $_SESSION['nichoir_admin_authenticated'],
+        $_SESSION['nichoir_admin_login_at'],
+        $_SESSION['nichoir_admin_last_seen_at'],
+        $_SESSION['nichoir_admin_rotated_at'],
+        $_SESSION['admin_csrf']
+    );
     session_regenerate_id(true);
 }
 

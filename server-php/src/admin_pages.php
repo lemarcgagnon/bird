@@ -587,15 +587,29 @@ function render_stripe_settings_panel(PDO $pdo): string
         <form class="admin-stripe-form" method="post" action="' . h(admin_base_path()) . '">
           ' . admin_csrf_input() . '
           <input type="hidden" name="action" value="update_stripe_settings">
-          <label class="checkbox-label"><input type="checkbox" name="stripe_enabled" value="1"' . ($settings['enabled'] ? ' checked' : '') . '> Activer Stripe reel</label>
+          <label class="checkbox-label span-all"><input type="checkbox" name="stripe_enabled" value="1"' . ($settings['enabled'] ? ' checked' : '') . '> Activer Stripe reel</label>
           <label><span>Cle secrete Stripe</span><input type="password" name="stripe_secret_key" autocomplete="new-password" placeholder="' . h($secretNote) . '"></label>
           <label><span>Webhook secret</span><input type="password" name="stripe_webhook_secret" autocomplete="new-password" placeholder="' . h($webhookNote) . '"></label>
           <label><span>Devise</span><input type="text" name="stripe_currency" value="' . h((string) $settings['currency']) . '" maxlength="3"></label>
-          <label><span>Price credits</span><input type="text" name="stripe_price_credits" value="' . h((string) $settings['price_credits']) . '" placeholder="price_..."></label>
-          <label><span>Credits achetes</span><input type="number" name="stripe_credits_quantity" min="1" step="1" value="' . (int) $settings['credits_quantity'] . '"></label>
-          <label><span>Price atelier</span><input type="text" name="stripe_price_atelier" value="' . h((string) $settings['price_atelier']) . '" placeholder="price_..."></label>
-          <label><span>Price pro</span><input type="text" name="stripe_price_pro" value="' . h((string) $settings['price_pro']) . '" placeholder="price_..."></label>
-          <button type="submit">Enregistrer Stripe</button>
+          <fieldset class="admin-stripe-offer">
+            <legend>Recharge ponctuelle</legend>
+            <label><span>Price ID Stripe</span><input type="text" name="stripe_price_credits" value="' . h((string) $settings['price_credits']) . '" placeholder="price_..."></label>
+            <label><span>Credits par achat</span><input type="number" name="stripe_credits_quantity" min="1" max="' . STRIPE_MAX_CREDIT_QUANTITY . '" step="1" value="' . (int) $settings['credits_quantity'] . '" required></label>
+            <p class="control-note">Ajoutes une seule fois apres le paiement Checkout. Disponible independamment d un abonnement.</p>
+          </fieldset>
+          <fieldset class="admin-stripe-offer">
+            <legend>Abonnement Atelier</legend>
+            <label><span>Price ID Stripe</span><input type="text" name="stripe_price_atelier" value="' . h((string) $settings['price_atelier']) . '" placeholder="price_..."></label>
+            <label><span>Credits par facture payee</span><input type="number" name="stripe_atelier_credits_quantity" min="1" max="' . STRIPE_MAX_CREDIT_QUANTITY . '" step="1" value="' . ((int) $settings['atelier_credits_quantity'] > 0 ? (int) $settings['atelier_credits_quantity'] : '') . '"></label>
+            <p class="control-note">Ajoutes a l activation et a chaque renouvellement paye. Requis si le Price ID Atelier est renseigne.</p>
+          </fieldset>
+          <fieldset class="admin-stripe-offer">
+            <legend>Abonnement Pro</legend>
+            <label><span>Price ID Stripe</span><input type="text" name="stripe_price_pro" value="' . h((string) $settings['price_pro']) . '" placeholder="price_..."></label>
+            <label><span>Credits par facture payee</span><input type="number" name="stripe_pro_credits_quantity" min="1" max="' . STRIPE_MAX_CREDIT_QUANTITY . '" step="1" value="' . ((int) $settings['pro_credits_quantity'] > 0 ? (int) $settings['pro_credits_quantity'] : '') . '"></label>
+            <p class="control-note">Ajoutes a l activation et a chaque renouvellement paye. Requis si le Price ID Pro est renseigne.</p>
+          </fieldset>
+          <button class="span-all" type="submit">Enregistrer Stripe</button>
         </form>
       </section>
 	    ';
@@ -625,6 +639,7 @@ function render_library_settings_panel(PDO $pdo): string
 {
     $stlMaxMb = library_stl_upload_max_mb($pdo);
     $imageMaxMb = library_image_upload_max_mb($pdo);
+    $stlMaxTriangles = library_stl_upload_max_triangles($pdo);
     $storageDir = library_storage_dir();
     $appImageDir = library_app_image_dir();
     return '
@@ -635,6 +650,7 @@ function render_library_settings_panel(PDO $pdo): string
           ' . admin_csrf_input() . '
           <input type="hidden" name="action" value="update_library_settings">
           <label><span>Limite STL (Mo)</span><input type="number" name="library_stl_upload_max_mb" min="1" max="' . LIBRARY_MAX_STL_MB . '" step="1" value="' . $stlMaxMb . '"></label>
+          <label><span>Limite triangles STL</span><input type="number" name="library_stl_upload_max_triangles" min="1000" max="' . LIBRARY_MAX_STL_TRIANGLES . '" step="1000" value="' . $stlMaxTriangles . '"></label>
           <label><span>Limite image (Mo)</span><input type="number" name="library_image_upload_max_mb" min="1" max="' . LIBRARY_MAX_IMAGE_MB . '" step="1" value="' . $imageMaxMb . '"></label>
           <label><span>Dossier originaux prives</span><input type="text" name="library_storage_dir" value="' . h($storageDir) . '"></label>
           <label><span>Dossier copies apercus locaux</span><input type="text" name="library_app_image_dir" value="' . h($appImageDir) . '"></label>
@@ -905,7 +921,7 @@ function render_admin_library_panel(PDO $pdo): string
         <div class="table-wrap"><table><thead><tr><th>ID</th><th>Client</th><th>Fichier</th><th>Date</th></tr></thead><tbody>' . $downloadRows . '</tbody></table></div>
       </section>
       <script type="module" src="/library-preview.js?v=20260619-stl-viewer-horizon-default"></script>
-      <script>
+      <script nonce="' . h(csp_nonce()) . '">
         (() => {
           const prefix = "[nichoir library admin]";
           const log = (message, details = {}) => console.log(prefix, message, details);
@@ -1169,7 +1185,9 @@ function render_admin_login_page(): void
     }
     $configured = admin_password_configured();
     $message = '';
-    if (isset($_GET['error'])) {
+    if (isset($_GET['rate_limited'])) {
+        $message = '<p class="notice danger">Trop de tentatives. Attendez avant de reessayer.</p>';
+    } elseif (isset($_GET['error'])) {
         $message = '<p class="notice danger">Mot de passe admin invalide.</p>';
     } elseif (isset($_GET['logout'])) {
         $message = '<p class="notice">Session admin fermee.</p>';
@@ -1207,6 +1225,11 @@ function admin_notice_message(string $notice): string
         return 'Upload librairie refuse' . ($failed > 0 ? ' (' . $failed . ' fichier(s) refuse(s))' : '') . ($errors !== '' ? ': ' . $errors : '. Verifie le format, la taille ou la limite PHP upload_max_filesize/post_max_size.');
     }
     $messages = [
+        'stripe_modifie' => 'Reglages Stripe mis a jour.',
+        'stripe_devise_invalide' => 'Devise Stripe invalide. Utilise un code ISO de trois lettres.',
+        'stripe_prix_requis' => 'Ajoute au moins un Price ID avant d activer Stripe.',
+        'stripe_prix_abonnement_duplique' => 'Atelier et Pro doivent utiliser des Price IDs Stripe differents.',
+        'stripe_credits_invalides' => 'Quantites de credits invalides. Chaque offre configuree doit accorder entre 1 et ' . STRIPE_MAX_CREDIT_QUANTITY . ' credits.',
         'library_updated' => 'Fichier librairie mis a jour.',
         'library_update_error' => 'Mise a jour du fichier librairie refusee.',
         'library_item_invalid' => 'Fichier librairie invalide.',

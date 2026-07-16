@@ -9,9 +9,11 @@ require_once __DIR__ . '/logger.php';
 require_once __DIR__ . '/auth.php';
 
 const LIBRARY_DEFAULT_MAX_STL_MB = 25;
-const LIBRARY_MAX_STL_MB = 1024;
+const LIBRARY_MAX_STL_MB = 100;
 const LIBRARY_DEFAULT_MAX_IMAGE_MB = 2;
-const LIBRARY_MAX_IMAGE_MB = 512;
+const LIBRARY_MAX_IMAGE_MB = 20;
+const LIBRARY_DEFAULT_MAX_STL_TRIANGLES = 500000;
+const LIBRARY_MAX_STL_TRIANGLES = 2000000;
 const LIBRARY_IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp'];
 const LIBRARY_STL_PREVIEW_MAX_TRIANGLES = 700;
 const LIBRARY_STL_PREVIEW_HIGH_MAX_TRIANGLES = 12000;
@@ -35,6 +37,50 @@ function library_image_upload_max_mb(PDO $pdo): int
 function library_image_upload_max_bytes(PDO $pdo): int
 {
     return library_image_upload_max_mb($pdo) * 1024 * 1024;
+}
+
+function library_stl_upload_max_triangles(PDO $pdo): int
+{
+    return max(1000, min(
+        LIBRARY_MAX_STL_TRIANGLES,
+        (int) setting_get($pdo, 'library_stl_upload_max_triangles', (string) LIBRARY_DEFAULT_MAX_STL_TRIANGLES)
+    ));
+}
+
+function library_stl_triangle_count(string $path, int $size, int $maximum): int
+{
+    $handle = fopen($path, 'rb');
+    if (!is_resource($handle)) {
+        throw new RuntimeException('invalid_library_stl');
+    }
+    try {
+        $header = fread($handle, 84);
+        if (is_string($header) && strlen($header) === 84) {
+            $countData = unpack('Vcount', substr($header, 80, 4));
+            $binaryCount = (int) ($countData['count'] ?? 0);
+            if ($binaryCount > 0 && 84 + ($binaryCount * 50) === $size) {
+                if ($binaryCount > $maximum) {
+                    throw new RuntimeException('library_stl_triangle_limit');
+                }
+                return $binaryCount;
+            }
+        }
+
+        rewind($handle);
+        $count = 0;
+        while (($line = fgets($handle, 1048576)) !== false) {
+            $count += preg_match_all('/\bfacet\s+normal\b/i', $line);
+            if ($count > $maximum) {
+                throw new RuntimeException('library_stl_triangle_limit');
+            }
+        }
+        if ($count <= 0) {
+            throw new RuntimeException('invalid_library_stl');
+        }
+        return $count;
+    } finally {
+        fclose($handle);
+    }
 }
 
 function library_ini_upload_limit_label(): string
@@ -189,7 +235,7 @@ function library_delete_app_image_assets(array $item): void
 
 function library_public_item(array $item): array
 {
-    $public = [
+    return [
         'id' => (int) $item['id'],
         'title' => (string) $item['title'],
         'description' => (string) ($item['description'] ?? ''),
@@ -202,17 +248,6 @@ function library_public_item(array $item): array
         'created_at' => (string) $item['created_at'],
         'thumbnail_url' => '/api/library/thumbnail?item_id=' . (int) $item['id'] . '&v=' . rawurlencode((string) ($item['updated_at'] ?? $item['created_at'] ?? '')),
     ];
-    $filename = (string) ($item['filename'] ?? '');
-    if ($filename !== '' && !app_is_production()) {
-        try {
-            if (is_file(library_app_image_path($filename))) {
-                $public['app_original_url'] = 'images/library/' . rawurlencode(library_safe_filename($filename));
-            }
-        } catch (Throwable) {
-            // Local mirror preview is optional; credit-protected PHP download remains authoritative.
-        }
-    }
-    return $public;
 }
 
 function library_item_is_deleted(array $item): bool
@@ -259,6 +294,7 @@ function library_file_kind(PDO $pdo, string $original, string $tmpName, int $siz
         if ($size <= 84 || $size > library_stl_upload_max_bytes($pdo)) {
             throw new RuntimeException('invalid_library_stl');
         }
+        library_stl_triangle_count($tmpName, $size, library_stl_upload_max_triangles($pdo));
         return ['media_type' => 'stl', 'mime_type' => 'model/stl', 'file_ext' => 'stl'];
     }
 

@@ -67,6 +67,9 @@ données, migrations et originaux restent privés.
 
 ## Avant de modifier
 
+- Pour ajouter `/apps` ou modifier le retour de connexion d'une app, lire le
+  [plan multi-WASM](../../docs/multi-wasm-platform-plan.md) et son
+  [document de reprise](../../docs/multi-wasm-handover.md).
 - Vérifier le contrat source et artefact pour tout nouvel asset.
 - Ajouter un test d'autorisation pour toute route qui sert un fichier privé.
 - Tester production fail-closed si le bootstrap DB/config change.

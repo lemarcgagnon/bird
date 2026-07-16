@@ -32,7 +32,7 @@ Hors périmètre :
 - changement des offres ou de leur prix Stripe;
 - expiration de crédits selon leur origine;
 - remplacement de Stripe, de PHP ou du moteur Rust/WASM;
-- création fictive d'une seconde application avant que son produit existe;
+- ajout d'autres applications métier au-delà de la validation Hello World;
 - génération des fichiers sur le serveur;
 - refonte générale de l'interface ou du schéma de comptes.
 
@@ -106,9 +106,9 @@ Hors périmètre :
   `(app_id, product_code)`; refuser tout couple inconnu.
 - Exposer le registre via `/api/apps` afin que le site puisse proposer les apps
   disponibles et que chaque client récupère sa politique commerciale.
-- Garder `nichoir` comme première app enregistrée sans inventer une seconde app
-  de production; utiliser une fixture de registre uniquement dans les tests si
-  nécessaire.
+- Garder `nichoir` comme app métier et enregistrer `hello_wasm/hello_world`
+  comme validation minimale du contrat partagé, sans la présenter comme un
+  second produit métier.
 
 ### Phase 5 — Fermer le cycle d'autorisation
 
@@ -148,7 +148,7 @@ Hors périmètre :
 - Avec 3 crédits, une autorisation de coût 3 donne
   `total=3, réservé=3, utilisable=0`; une seconde est refusée.
 - Une réservation créée par `nichoir` réduit immédiatement le montant
-  utilisable par toute autre app enregistrée.
+  utilisable par `hello_wasm`, et inversement.
 - Deux apps peuvent définir le même `product_code` sans partager coût ni
   entitlement, car `app_id` reste dans toutes les clés commerciales.
 - Une génération échouée annule l'autorisation et rend les crédits utilisables.

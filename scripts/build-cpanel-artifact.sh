@@ -12,7 +12,7 @@ fi
 PUBLIC="$OUT/public_html"
 PRIVATE="$OUT/nichoir_private"
 
-mkdir -p "$PUBLIC/app/vendor" "$PUBLIC/assets" "$PUBLIC/wasm/pkg"
+mkdir -p "$PUBLIC/app/vendor" "$PUBLIC/assets" "$PUBLIC/wasm/pkg" "$PUBLIC/hello-app" "$PUBLIC/hello-wasm/pkg"
 mkdir -p "$PRIVATE/server-php/bin" "$PRIVATE/server-php/public" "$PRIVATE/server-php/src" "$PRIVATE/server-php/data" "$PRIVATE/server-php/migrations" "$PRIVATE/config" "$PRIVATE/logs"
 
 cp "$ROOT/deployment/namecheap/public_html/index.php" "$PUBLIC/index.php"
@@ -32,6 +32,12 @@ cp "$ROOT/app/vendor/three.module.min.js" "$PUBLIC/app/vendor/three.module.min.j
 
 cp "$ROOT/wasm/pkg/wasm.js" "$PUBLIC/wasm/pkg/wasm.js"
 cp "$ROOT/wasm/pkg/wasm_bg.wasm" "$PUBLIC/wasm/pkg/wasm_bg.wasm"
+
+cp "$ROOT/hello-app/index.html" "$PUBLIC/hello-app/index.html"
+cp "$ROOT/hello-app/app.js" "$PUBLIC/hello-app/app.js"
+cp "$ROOT/hello-app/style.css" "$PUBLIC/hello-app/style.css"
+cp "$ROOT/hello-wasm/pkg/hello_wasm.js" "$PUBLIC/hello-wasm/pkg/hello_wasm.js"
+cp "$ROOT/hello-wasm/pkg/hello_wasm_bg.wasm" "$PUBLIC/hello-wasm/pkg/hello_wasm_bg.wasm"
 
 cp "$ROOT/server-php/public/index.php" "$PRIVATE/server-php/public/index.php"
 cp "$ROOT/server-php/bin/migrate.php" "$PRIVATE/server-php/bin/migrate.php"

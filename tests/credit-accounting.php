@@ -43,7 +43,7 @@ $insertExport = $pdo->prepare(
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
 );
 $insertExport->execute([$userId, 'nichoir', 'house_stl', 'stl', '', 3, hash('sha256', 'nichoir-active'), 'authorized', $future]);
-$insertExport->execute([$userId, 'future_wasm', 'shared_product', 'stl', '', 4, hash('sha256', 'future-active'), 'authorized', $future]);
+$insertExport->execute([$userId, 'hello_wasm', 'hello_world', 'txt', '', 4, hash('sha256', 'hello-active'), 'authorized', $future]);
 $insertExport->execute([$userId, 'nichoir', 'panels_zip', 'zip', '', 8, hash('sha256', 'expired'), 'authorized', $past]);
 
 $pdo->prepare(
@@ -75,14 +75,19 @@ credit_test_same(10, $public['credits_total'], 'Public user must expose total cr
 credit_test_same(9, $public['credits_reserved'], 'Public user must expose reserved credits');
 credit_test_same(1, $public['credits_available'], 'Public user must expose usable credits');
 
-credit_test_same(null, normalize_export_app_id('future_wasm'), 'Unregistered WASM apps must fail closed');
+credit_test_same('hello_wasm', normalize_export_app_id('hello_wasm'), 'The second WASM app must be registered');
+credit_test_same(null, normalize_export_app_id('unknown_wasm'), 'Unregistered WASM apps must fail closed');
+credit_test_same(true, export_product_accepts_fingerprint(export_product('nichoir', 'house_stl') ?? []), 'Nichoir model products must accept fingerprints');
+credit_test_same(false, export_product_accepts_fingerprint(export_product('hello_wasm', 'hello_world') ?? []), 'Hello World must charge every use regardless of client fingerprints');
 $submittedCosts = [];
 foreach (EXPORT_APPS as $appId => $_app) {
     foreach (export_product_catalog_definition((string) $appId) as $productCode => $product) {
         if ((bool) ($product['billable'] ?? false) && !(bool) ($product['admin_only'] ?? false)) {
-            $submittedCosts[$appId][$productCode] = $productCode === 'house_stl'
-                ? '9'
-                : (string) export_product_default_credit_cost($product);
+            $submittedCosts[$appId][$productCode] = match ($appId . ':' . $productCode) {
+                'nichoir:house_stl' => '9',
+                'hello_wasm:hello_world' => '7',
+                default => (string) export_product_default_credit_cost($product),
+            };
         }
     }
 }
@@ -94,14 +99,29 @@ admin_update_credit_policy_settings($pdo);
 $_POST = [];
 credit_test_same(9, export_product_credit_cost($pdo, 'house_stl', 'nichoir'), 'Per-app product setting must override the default cost');
 credit_test_same(3, export_product_credit_cost($pdo, 'door_stl', 'nichoir'), 'Changing one product must not alter another product');
+credit_test_same(7, export_product_credit_cost($pdo, 'hello_world', 'hello_wasm'), 'The second app must own an independent product cost');
 $adminPanel = render_credit_policy_settings_panel($pdo);
 credit_test_same(true, str_contains($adminPanel, 'export_product_costs[nichoir][house_stl]'), 'Admin must expose an app/product-specific cost field');
+credit_test_same(true, str_contains($adminPanel, 'export_product_costs[hello_wasm][hello_world]'), 'Admin must expose the second app product cost field');
 $catalog = export_app_catalog($pdo);
 $nichoir = array_values(array_filter($catalog, static fn (array $app): bool => $app['app_id'] === 'nichoir'))[0] ?? null;
 $house = is_array($nichoir)
     ? (array_values(array_filter($nichoir['products'], static fn (array $product): bool => $product['product_code'] === 'house_stl'))[0] ?? null)
     : null;
 credit_test_same(9, $house['credit_cost'] ?? null, '/api/apps catalog source must expose the configured product cost');
+$hello = array_values(array_filter($catalog, static fn (array $app): bool => $app['app_id'] === 'hello_wasm'))[0] ?? null;
+$helloProduct = is_array($hello)
+    ? (array_values(array_filter($hello['products'], static fn (array $product): bool => $product['product_code'] === 'hello_world'))[0] ?? null)
+    : null;
+credit_test_same(7, $helloProduct['credit_cost'] ?? null, 'The catalog must expose the independently configured Hello World cost');
+
+$helloClient = file_get_contents($root . '/hello-app/app.js');
+credit_test_same(true, is_string($helloClient), 'Hello World browser client must exist');
+$helloConsume = strpos((string) $helloClient, "await apiRequest('/api/exports/consume'");
+$helloReveal = strpos((string) $helloClient, 'output.textContent = message');
+credit_test_same(true, $helloConsume !== false && $helloReveal !== false && $helloConsume < $helloReveal, 'Hello World must remain hidden until consumption succeeds');
+credit_test_same(true, str_contains((string) $helloClient, "apiRequest('/api/exports/cancel'"), 'Hello World must release failed reservations');
+credit_test_same(false, str_contains((string) $helloClient, 'export_fingerprint'), 'The always-charge client must not request a fingerprint entitlement');
 
 echo "Credit wallet unit contract: PASS\n";
 echo "- reservations aggregate every app and the shared library\n";

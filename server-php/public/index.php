@@ -722,7 +722,9 @@ if ($method === 'POST' && $path === '/api/exports/quote') {
     }
     $product = export_product($appId, $productCode);
     $type = (string) $product['export_type'];
-    $fingerprint = normalize_export_fingerprint($data['export_fingerprint'] ?? '');
+    $fingerprint = export_product_accepts_fingerprint($product)
+        ? normalize_export_fingerprint($data['export_fingerprint'] ?? '')
+        : '';
     $baseCost = export_product_credit_cost(db(), $productCode, $appId);
     if ($baseCost === null) {
         json_response(['ok' => false, 'error' => 'invalid_product_code'], 400);
@@ -1506,7 +1508,9 @@ if ($method === 'POST' && $path === '/api/exports/authorize') {
     }
     $product = export_product($appId, $productCode);
     $type = (string) $product['export_type'];
-    $fingerprint = normalize_export_fingerprint($data['export_fingerprint'] ?? '');
+    $fingerprint = export_product_accepts_fingerprint($product)
+        ? normalize_export_fingerprint($data['export_fingerprint'] ?? '')
+        : '';
     $baseCost = export_product_credit_cost(db(), $productCode, $appId);
     if ($baseCost === null) {
         json_response(['ok' => false, 'error' => 'invalid_product_code'], 400);

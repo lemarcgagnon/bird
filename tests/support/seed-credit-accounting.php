@@ -17,6 +17,7 @@ run_migrations();
 $pdo = db();
 setting_set($pdo, export_product_cost_setting_key('nichoir', 'house_stl'), '4');
 setting_set($pdo, export_product_cost_setting_key('nichoir', 'door_stl'), '2');
+setting_set($pdo, export_product_cost_setting_key('hello_wasm', 'hello_world'), '1');
 setting_set($pdo, 'partial_credit_bonus_enabled', '0');
 $pdo->prepare(
     'INSERT INTO users (email, password_hash, display_name, credits, status, email_verified_at)

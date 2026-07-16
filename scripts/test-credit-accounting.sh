@@ -95,13 +95,16 @@ request_json 200 "App catalog" GET "/api/apps"
 php -r '
   $p=json_decode(file_get_contents($argv[1]),true);
   $app=array_values(array_filter($p["apps"]??[],fn($a)=>($a["app_id"]??"")==="nichoir"))[0]??null;
+  $hello=array_values(array_filter($p["apps"]??[],fn($a)=>($a["app_id"]??"")==="hello_wasm"))[0]??null;
   $costs=[]; foreach(($app["products"]??[]) as $product){$costs[$product["product_code"]]=$product["credit_cost"];}
-  if(($costs["house_stl"]??null)!==4 || ($costs["door_stl"]??null)!==2) exit(1);
+  $helloCosts=[]; foreach(($hello["products"]??[]) as $product){$helloCosts[$product["product_code"]]=$product["credit_cost"];}
+  if(($costs["house_stl"]??null)!==4 || ($costs["door_stl"]??null)!==2 || ($helloCosts["hello_world"]??null)!==1) exit(1);
 ' "$TMP_ROOT/body"
 
 FINGERPRINT="$(printf 'a%.0s' $(seq 1 64))"
 HOUSE_BODY="{\"app_id\":\"nichoir\",\"product_code\":\"house_stl\",\"export_type\":\"stl\",\"export_fingerprint\":\"$FINGERPRINT\"}"
 DOOR_BODY='{"app_id":"nichoir","product_code":"door_stl","export_type":"stl"}'
+HELLO_BODY="{\"app_id\":\"hello_wasm\",\"product_code\":\"hello_world\",\"export_type\":\"txt\",\"export_fingerprint\":\"$FINGERPRINT\"}"
 
 request_json 200 "House quote" POST "/api/exports/quote" "$HOUSE_BODY"
 php -r '$p=json_decode(file_get_contents($argv[1]),true); if(($p["cost"]??null)!==4 || ($p["credits_total"]??null)!==6 || ($p["credits_reserved"]??null)!==0 || ($p["credits_available"]??null)!==6) exit(1);' "$TMP_ROOT/body"
@@ -110,39 +113,54 @@ request_json 200 "House authorization" POST "/api/exports/authorize" "$HOUSE_BOD
 cp "$TMP_ROOT/body" "$TMP_ROOT/house-auth.json"
 php -r '$p=json_decode(file_get_contents($argv[1]),true); if(($p["credits_total"]??null)!==6 || ($p["credits_reserved"]??null)!==4 || ($p["credits_available"]??null)!==2) exit(1);' "$TMP_ROOT/body"
 
-request_json 200 "Door authorization" POST "/api/exports/authorize" "$DOOR_BODY"
-cp "$TMP_ROOT/body" "$TMP_ROOT/door-auth.json"
-php -r '$p=json_decode(file_get_contents($argv[1]),true); if(($p["credits_reserved"]??null)!==6 || ($p["credits_available"]??null)!==0) exit(1);' "$TMP_ROOT/body"
+request_json 200 "Hello authorization" POST "/api/exports/authorize" "$HELLO_BODY"
+cp "$TMP_ROOT/body" "$TMP_ROOT/hello-auth.json"
+php -r '$p=json_decode(file_get_contents($argv[1]),true); if(($p["cost"]??null)!==1 || ($p["credits_reserved"]??null)!==5 || ($p["credits_available"]??null)!==1) exit(1);' "$TMP_ROOT/body"
 
-request_json 402 "Third authorization refused" POST "/api/exports/authorize" '{"app_id":"nichoir","product_code":"plan_svg","export_type":"svg"}'
-php -r '$p=json_decode(file_get_contents($argv[1]),true); if(($p["error"]??"")!=="insufficient_credits" || ($p["credits_available"]??null)!==0) exit(1);' "$TMP_ROOT/body"
+request_json 409 "Hello token cannot be cancelled by Nichoir" POST "/api/exports/cancel" "{\"app_id\":\"nichoir\",\"authorization\":\"$(php -r '$p=json_decode(file_get_contents($argv[1]),true); echo $p["authorization"]??"";' "$TMP_ROOT/hello-auth.json")\"}"
 
-DOOR_AUTH="$(php -r '$p=json_decode(file_get_contents($argv[1]),true); echo $p["authorization"]??"";' "$TMP_ROOT/door-auth.json")"
-request_json 200 "Door cancellation" POST "/api/exports/cancel" "{\"app_id\":\"nichoir\",\"authorization\":\"$DOOR_AUTH\"}"
-php -r '$p=json_decode(file_get_contents($argv[1]),true); if(($p["credits_reserved"]??null)!==4 || ($p["credits_available"]??null)!==2) exit(1);' "$TMP_ROOT/body"
+request_json 402 "Cross-app reservation prevents overspend" POST "/api/exports/authorize" "$DOOR_BODY"
+php -r '$p=json_decode(file_get_contents($argv[1]),true); if(($p["error"]??"")!=="insufficient_credits" || ($p["credits_reserved"]??null)!==5 || ($p["credits_available"]??null)!==1) exit(1);' "$TMP_ROOT/body"
+
+HELLO_AUTH="$(php -r '$p=json_decode(file_get_contents($argv[1]),true); echo $p["authorization"]??"";' "$TMP_ROOT/hello-auth.json")"
+request_json 200 "Hello consumption" POST "/api/exports/consume" "{\"app_id\":\"hello_wasm\",\"authorization\":\"$HELLO_AUTH\"}"
+php -r '$p=json_decode(file_get_contents($argv[1]),true); if(($p["cost"]??null)!==1 || ($p["credits_total"]??null)!==5 || ($p["credits_reserved"]??null)!==4 || ($p["credits_available"]??null)!==1) exit(1);' "$TMP_ROOT/body"
+
+request_json 400 "Consumed Hello authorization is one-shot" POST "/api/exports/consume" "{\"app_id\":\"hello_wasm\",\"authorization\":\"$HELLO_AUTH\"}"
 
 HOUSE_AUTH="$(php -r '$p=json_decode(file_get_contents($argv[1]),true); echo $p["authorization"]??"";' "$TMP_ROOT/house-auth.json")"
-request_json 200 "House consumption" POST "/api/exports/consume" "{\"app_id\":\"nichoir\",\"authorization\":\"$HOUSE_AUTH\"}"
-php -r '$p=json_decode(file_get_contents($argv[1]),true); if(($p["cost"]??null)!==4 || ($p["credits_total"]??null)!==2 || ($p["credits_reserved"]??null)!==0 || ($p["credits_available"]??null)!==2) exit(1);' "$TMP_ROOT/body"
+request_json 200 "House cancellation" POST "/api/exports/cancel" "{\"app_id\":\"nichoir\",\"authorization\":\"$HOUSE_AUTH\"}"
+php -r '$p=json_decode(file_get_contents($argv[1]),true); if(($p["credits_total"]??null)!==5 || ($p["credits_reserved"]??null)!==0 || ($p["credits_available"]??null)!==5) exit(1);' "$TMP_ROOT/body"
 
-request_json 400 "Consumed authorization is one-shot" POST "/api/exports/consume" "{\"app_id\":\"nichoir\",\"authorization\":\"$HOUSE_AUTH\"}"
+request_json 200 "Second house authorization" POST "/api/exports/authorize" "$HOUSE_BODY"
+HOUSE_AUTH="$(php -r '$p=json_decode(file_get_contents($argv[1]),true); echo $p["authorization"]??"";' "$TMP_ROOT/body")"
+request_json 200 "House consumption" POST "/api/exports/consume" "{\"app_id\":\"nichoir\",\"authorization\":\"$HOUSE_AUTH\"}"
+php -r '$p=json_decode(file_get_contents($argv[1]),true); if(($p["cost"]??null)!==4 || ($p["credits_total"]??null)!==1 || ($p["credits_reserved"]??null)!==0 || ($p["credits_available"]??null)!==1) exit(1);' "$TMP_ROOT/body"
 
 request_json 200 "Entitled repeat quote" POST "/api/exports/quote" "$HOUSE_BODY"
 php -r '$p=json_decode(file_get_contents($argv[1]),true); if(($p["cost"]??null)!==0 || ($p["previously_purchased"]??false)!==true) exit(1);' "$TMP_ROOT/body"
 request_json 200 "Entitled repeat authorization" POST "/api/exports/authorize" "$HOUSE_BODY"
 REPEAT_AUTH="$(php -r '$p=json_decode(file_get_contents($argv[1]),true); if(($p["credits_reserved"]??null)!==0) exit(1); echo $p["authorization"]??"";' "$TMP_ROOT/body")"
 request_json 200 "Entitled repeat consumption" POST "/api/exports/consume" "{\"app_id\":\"nichoir\",\"authorization\":\"$REPEAT_AUTH\"}"
-php -r '$p=json_decode(file_get_contents($argv[1]),true); if(($p["cost"]??null)!==0 || ($p["credits_total"]??null)!==2) exit(1);' "$TMP_ROOT/body"
+php -r '$p=json_decode(file_get_contents($argv[1]),true); if(($p["cost"]??null)!==0 || ($p["credits_total"]??null)!==1) exit(1);' "$TMP_ROOT/body"
+
+request_json 200 "Hello repeat still costs one despite fingerprint" POST "/api/exports/quote" "$HELLO_BODY"
+php -r '$p=json_decode(file_get_contents($argv[1]),true); if(($p["cost"]??null)!==1 || ($p["previously_purchased"]??true)!==false) exit(1);' "$TMP_ROOT/body"
+request_json 200 "Hello repeat authorization" POST "/api/exports/authorize" "$HELLO_BODY"
+HELLO_REPEAT_AUTH="$(php -r '$p=json_decode(file_get_contents($argv[1]),true); if(($p["credits_reserved"]??null)!==1 || ($p["credits_available"]??null)!==0) exit(1); echo $p["authorization"]??"";' "$TMP_ROOT/body")"
+request_json 200 "Hello repeat consumption" POST "/api/exports/consume" "{\"app_id\":\"hello_wasm\",\"authorization\":\"$HELLO_REPEAT_AUTH\"}"
+php -r '$p=json_decode(file_get_contents($argv[1]),true); if(($p["cost"]??null)!==1 || ($p["credits_total"]??null)!==0 || ($p["credits_available"]??null)!==0) exit(1);' "$TMP_ROOT/body"
 
 php -r '
   require $argv[1] . "/server-php/src/helpers.php";
   require $argv[1] . "/server-php/src/db.php";
   $pdo=db();
-  if((int)$pdo->query("SELECT COALESCE(SUM(delta),0) FROM credit_ledger WHERE reason LIKE \"export_%\"")->fetchColumn()!==-4) exit(1);
+  if((int)$pdo->query("SELECT COALESCE(SUM(delta),0) FROM credit_ledger WHERE reason LIKE \"export_%\"")->fetchColumn()!==-6) exit(1);
   if((int)$pdo->query("SELECT download_count FROM export_entitlements LIMIT 1")->fetchColumn()!==2) exit(2);
+  if((int)$pdo->query("SELECT COUNT(*) FROM export_entitlements WHERE app_id = \"hello_wasm\"")->fetchColumn()!==0) exit(3);
 ' "$ROOT"
 
 echo "Credit accounting HTTP contract: PASS"
 echo "- product costs come from the app/product admin settings"
-echo "- authorizations reserve a shared wallet and cancellation releases it"
-echo "- consumption debits once and repeat entitlements remain free"
+echo "- Nichoir and Hello WASM reservations share one wallet and stay app-bound"
+echo "- Hello charges every write while Nichoir fingerprint entitlements remain free"

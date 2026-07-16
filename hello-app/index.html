@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="fr" data-app-id="hello_wasm">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self' http://127.0.0.1:* http://localhost:*; img-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <title>Hello World WASM</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main class="shell">
+    <p class="eyebrow">Test multi-WASM</p>
+    <h1>Hello World WASM</h1>
+    <p data-description>Cette deuxième application utilise le même compte et le même portefeuille de crédits que Nichoir.</p>
+
+    <section class="wallet" aria-label="Portefeuille de crédits">
+      <div><span data-label-total>Total</span><strong data-wallet-total>—</strong></div>
+      <div><span data-label-reserved>Réservés</span><strong data-wallet-reserved>—</strong></div>
+      <div><span data-label-available>Utilisables</span><strong data-wallet-available>—</strong></div>
+    </section>
+
+    <section class="action-card">
+      <p><span data-label-cost>Coût par écriture</span> : <strong><span data-product-cost>—</span> <span data-credit-unit>crédit</span></strong></p>
+      <button type="button" data-write-button disabled>Écrire Hello World</button>
+      <p class="status" data-status role="status" aria-live="polite">Chargement du module WebAssembly…</p>
+      <output data-output aria-label="Résultat Hello World"></output>
+    </section>
+
+    <nav>
+      <a data-account-link href="/account">Compte et crédits</a>
+      <a data-nichoir-link href="/app/">Ouvrir Nichoir</a>
+    </nav>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -12,13 +12,16 @@ done < <(find server-php installation deployment/namecheap tests -name '*.php' -
 echo "[2/13] JavaScript syntax"
 node --check app/app.js
 node --check app/bootstrap.js
+node --check hello-app/app.js
 node --check server-php/public/library-preview.js
 
 echo "[3/13] Rust checks"
 (cd wasm && cargo check --quiet && cargo test --quiet)
+(cd hello-wasm && cargo check --quiet && cargo test --quiet)
 
-echo "[4/13] Geometry smoke"
+echo "[4/13] WASM smokes"
 node scripts/mesh-smoke.mjs
+node scripts/hello-wasm-smoke.mjs
 
 echo "[5/13] Stripe credit grant contract"
 scripts/test-stripe-plan-credits.sh

@@ -3,13 +3,14 @@
 declare(strict_types=1);
 
 const DEFAULT_EXPORT_APP_ID = 'nichoir';
-const EXPORT_TYPES = ['svg', 'png', 'pdf', 'stl', 'zip'];
+const EXPORT_TYPES = ['svg', 'png', 'pdf', 'stl', 'zip', 'txt'];
 const EXPORT_TYPE_DEFAULT_COSTS = [
     'svg' => 1,
     'png' => 1,
     'pdf' => 2,
     'stl' => 3,
     'zip' => 5,
+    'txt' => 1,
 ];
 
 // Commercial identity is always (app_id, product_code). Add a future WASM app
@@ -94,6 +95,21 @@ const EXPORT_APPS = [
             ],
         ],
     ],
+    'hello_wasm' => [
+        'name' => 'Hello World WASM',
+        'entry_path' => '/hello-app/',
+        'description' => 'Application de validation du portefeuille multi-WASM.',
+        'products' => [
+            'hello_world' => [
+                'name' => 'Write Hello World',
+                'export_type' => 'txt',
+                'credit_cost' => 1,
+                'billable' => true,
+                'admin_only' => false,
+                'entitlement_policy' => 'always_charge',
+            ],
+        ],
+    ],
 ];
 
 function normalize_export_app_id(mixed $value = null): ?string
@@ -126,6 +142,11 @@ function export_product(string $appId, string $productCode): ?array
     $productCode = strtolower(trim($productCode));
     $products = export_product_catalog_definition($appId);
     return $products[$productCode] ?? null;
+}
+
+function export_product_accepts_fingerprint(array $product): bool
+{
+    return (string) ($product['entitlement_policy'] ?? '') === 'model_fingerprint';
 }
 
 function normalize_export_product_code(

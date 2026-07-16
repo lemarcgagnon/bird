@@ -57,7 +57,7 @@ try {
         'INSERT INTO export_authorizations
             (user_id, app_id, product_code, export_type, export_fingerprint, credit_cost, auth_token_hash, expires_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-    )->execute([$userId, 'future_wasm', 'shared_product', 'stl', '', 1, hash('sha256', 'mysql-future'), $future]);
+    )->execute([$userId, 'hello_wasm', 'hello_world', 'txt', '', 1, hash('sha256', 'mysql-hello'), $future]);
     $wallet = credit_wallet_summary($pdo, $userId, $lockedUser);
     mysql_smoke_assert($wallet['total'] === 5, 'MySQL wallet total is incorrect.');
     mysql_smoke_assert($wallet['reserved'] === 4, 'MySQL wallet must aggregate reservations across apps.');

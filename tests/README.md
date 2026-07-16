@@ -27,7 +27,7 @@ reproductibles sans toucher une base ou un service réel.
 
 - [`stripe-plan-credits.php`](stripe-plan-credits.php) : grants et idempotence.
 - [`credit-accounting.php`](credit-accounting.php) : portefeuille global,
-  réservations multi-app, expiration et coûts par application/produit.
+  réservations Nichoir/Hello WASM, expiration et coûts par app/produit.
 - [`security-controls.php`](security-controls.php) et
   [`retention-cleanup.php`](retention-cleanup.php) : hardening et cycle de vie.
 - [`schema-release.php`](schema-release.php) et
@@ -59,6 +59,9 @@ reproductibles sans toucher une base ou un service réel.
 
 ## Avant de modifier
 
+- Pour la couverture multi-app encore ouverte, consulter le
+  [document de reprise](../docs/multi-wasm-handover.md) sans recopier son état
+  dans ce README.
 - Corriger le produit avant de changer une assertion métier légitime.
 - Maintenir les refus et cas idempotents, pas seulement le chemin heureux.
 - Vérifier que cleanup/fixtures ne peuvent viser qu'un chemin ou une base

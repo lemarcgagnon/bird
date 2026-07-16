@@ -90,6 +90,9 @@ fichiers lourds.
 
 ## Avant de modifier
 
+- Pour le catalogue, le portail ou le shell multi-WASM, lire le
+  [plan de plateforme](../docs/multi-wasm-platform-plan.md) et son
+  [document de reprise](../docs/multi-wasm-handover.md).
 - Tracer tout débit jusqu'à `credit_ledger`, aux logs et à son test
   d'idempotence.
 - Vérifier les deux drivers lors d'une évolution de schéma: migration SQLite et

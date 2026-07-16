@@ -1,0 +1,95 @@
+:root {
+  color-scheme: light;
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  color: #2d2116;
+  background: #f5eee3;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  min-height: 100vh;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: radial-gradient(circle at top, #fffaf2, #ead9c2);
+}
+
+.shell {
+  width: min(680px, 100%);
+  padding: clamp(24px, 5vw, 48px);
+  border: 1px solid #d2b58f;
+  border-radius: 24px;
+  background: rgba(255, 252, 246, 0.96);
+  box-shadow: 0 22px 60px rgba(83, 53, 22, 0.16);
+}
+
+.eyebrow {
+  margin: 0;
+  color: #a85d09;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+h1 { margin: 8px 0 12px; font-size: clamp(2rem, 8vw, 4rem); }
+
+.wallet {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 28px 0;
+}
+
+.wallet div,
+.action-card {
+  border: 1px solid #dfc7a8;
+  border-radius: 16px;
+  background: #fffaf2;
+}
+
+.wallet div { padding: 14px; }
+.wallet span { display: block; color: #715a43; font-size: 0.82rem; }
+.wallet strong { display: block; margin-top: 5px; font-size: 1.5rem; }
+
+.action-card { padding: 22px; }
+
+button {
+  width: 100%;
+  min-height: 52px;
+  border: 0;
+  border-radius: 12px;
+  color: #fff;
+  background: #b96508;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) { background: #8f4d05; }
+button:disabled { cursor: not-allowed; opacity: 0.5; }
+
+.status { min-height: 1.5em; color: #715a43; }
+.status[data-tone="success"] { color: #246b3b; }
+.status[data-tone="error"] { color: #a52d24; }
+
+output {
+  display: grid;
+  min-height: 100px;
+  place-items: center;
+  border-radius: 12px;
+  color: #5a3000;
+  background: #f4e2c9;
+  font-size: clamp(1.6rem, 7vw, 3rem);
+  font-weight: 900;
+}
+
+nav { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 24px; }
+a { color: #8f4d05; font-weight: 700; }
+
+@media (max-width: 520px) {
+  body { padding: 12px; }
+  .wallet { grid-template-columns: 1fr; }
+}

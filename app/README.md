@@ -92,6 +92,9 @@ sans envoyer les maillages lourds au backend.
 
 ## Avant de modifier
 
+- Pour le portail ou le shell partagé, lire le
+  [plan multi-WASM](../docs/multi-wasm-platform-plan.md) et son
+  [document de reprise](../docs/multi-wasm-handover.md).
 - Tracer les hooks `data-*` jusque dans `wasm/src/lib.rs` avant de changer le
   DOM ou les bindings.
 - Conserver le cycle de vie des renderers Three.js lors d'un nouveau rendu du

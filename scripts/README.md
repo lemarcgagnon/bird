@@ -39,7 +39,8 @@ CI, sans procédure implicite ni manipulation directe des données.
 
 ## Fichiers repères
 
-- [`mesh-smoke.mjs`](mesh-smoke.mjs) : topologie et exports WASM.
+- [`mesh-smoke.mjs`](mesh-smoke.mjs) : topologie et exports Nichoir.
+- [`hello-wasm-smoke.mjs`](hello-wasm-smoke.mjs) : sortie du second binaire WASM.
 - [`test-credit-accounting.sh`](test-credit-accounting.sh) : total, réservations,
   utilisable, annulation et consommation des crédits sur API réelle.
 - [`test-all.sh`](test-all.sh) : ordre officiel des contrôles locaux.
@@ -58,8 +59,8 @@ CI, sans procédure implicite ni manipulation directe des données.
 - Gate canonique : `NICHOIR_REQUIRE_BROWSER=1 scripts/test-all.sh`.
 - Syntaxe des wrappers :
   `while IFS= read -r f; do bash -n "$f"; done < <(find scripts -maxdepth 1 -name '*.sh' -type f -print)`.
-- Géométrie ciblée : `(cd wasm && wasm-pack build --target web)` puis
-  `node scripts/mesh-smoke.mjs`.
+- WASM ciblés : reconstruire chaque crate avec `wasm-pack build --target web`,
+  puis lancer `node scripts/mesh-smoke.mjs` et `node scripts/hello-wasm-smoke.mjs`.
 
 ## Décisions actées
 
@@ -77,6 +78,8 @@ CI, sans procédure implicite ni manipulation directe des données.
 
 ## Avant de modifier
 
+- Lire le [document de reprise multi-WASM](../docs/multi-wasm-handover.md) avant
+  d'étendre les gates navigateur, MySQL ou packaging de ce chantier.
 - Conserver le même contrat entre wrapper, fichier `tests/` et workflow CI.
 - Vérifier que tout cleanup reste limité à son `mktemp` ou à des noms de DB
   explicitement fournis.

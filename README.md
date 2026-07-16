@@ -5,10 +5,9 @@ en 3D et produire localement des fichiers de fabrication. Le produit actif
 inclut aussi les comptes, crédits, abonnements Stripe, téléchargements de
 bibliothèque, support et administration.
 
-Le runtime actuellement utilisé est le triplet `app/` + `wasm/` +
-`server-php/`. Les fichiers HTML autonomes à la racine et le serveur FastAPI
-sont conservés comme références ou prototypes; aucune route active ni aucun
-script de packaging ne les consomme.
+Le runtime utilise `app/` + `wasm/`, la validation `hello-app/` + `hello-wasm/`
+et `server-php/`. Les HTML racine et le serveur FastAPI sont des références ou
+prototypes; aucune route active ni aucun script de packaging ne les consomme.
 
 ## Stack technique
 
@@ -20,8 +19,7 @@ script de packaging ne les consomme.
 - Déploiement : artefact précompilé séparé en `public_html/` et
   `nichoir_private/` pour Apache/cPanel.
 - Validation : Bash, PHP, Node, Cargo, Chromium headless et un job MySQL 8.4.
-- Dépendances : aucun `composer.json` ni `package.json` racine n'est versionné;
-  le seul manifest applicatif actif est [`wasm/Cargo.toml`](wasm/Cargo.toml).
+- Dépendances : aucun manifest Composer/npm racine; crates actives : [`wasm/Cargo.toml`](wasm/Cargo.toml) et [`hello-wasm/Cargo.toml`](hello-wasm/Cargo.toml).
 
 ## Carte des dossiers
 
@@ -47,6 +45,8 @@ les README locaux documentent leurs enfants exhaustivement.
 │   ├── Cargo.toml / Cargo.lock       # Crate Rust 2024 et versions résolues
 │   ├── src/lib.rs                    # Géométrie, UI bilingue, calculs, STL/ZIP/SVG
 │   └── README.md                     # Bindings, maillages et commandes du module
+├── hello-app/                        # Client de validation: 1 crédit pour Hello World
+├── hello-wasm/                       # Second crate WASM minimal et smoke multi-app
 ├── server-php/                       # Backend et site actifs
 │   ├── public/                       # Document root logique et assets publics
 │   │   ├── index.php                 # Front controller: pages, API et webhook Stripe
@@ -80,24 +80,24 @@ les README locaux documentent leurs enfants exhaustivement.
 ├── docs/                             # Architecture, lancement, sécurité et opérations
 │   ├── architecture.mmd              # Diagramme des flux actifs
 │   ├── launch-readiness-plan.md      # Source de vérité de l'état de lancement
+│   ├── multi-wasm-handover.md        # État courant et ordre de reprise multi-WASM
+│   ├── multi-wasm-platform-plan.md   # Contrat et phases du portail multi-WASM
 │   ├── release-operations.md         # Déploiement, rollback et incidents
 │   └── README.md                     # Index et ownership documentaire
 ├── server/                           # Prototype FastAPI historique, inactif
 │   ├── requirements.txt              # Dépendances Python du prototype seulement
 │   └── app/                          # Anciennes routes/modèles/services FastAPI
-├── nichoir_v16.html                  # Ancienne application monofichier de référence
-├── nichoir_homepage_repackaged(2).html # Maquette statique avec liens localhost
-├── nichoir_left_menu_redesign_mockup.html # Maquette UX du menu gauche
+├── *.html                            # Ancienne app monofichier et maquettes statiques
 ├── .htaccess                         # Routage Apache du checkout, distinct du paquet cPanel
 ├── .gitignore                        # Exclusions secrets, données et sorties générées
+├── AGENTS.md                         # Instructions locales anti-dérive pour ce dépôt
 └── README.md                         # Carte d'entrée du dépôt
 ```
 
-### Emplacements locaux ou générés, non versionnés
+### Emplacements locaux ou générés
 
-- `wasm/pkg/` : sortie de `wasm-pack`; son propre `.gitignore` exclut tout son
-  contenu, mais le client, les tests géométriques et le packaging exigent les
-  fichiers générés `wasm.js` et `wasm_bg.wasm`.
+- `wasm/pkg/` et `hello-wasm/pkg/` : sorties `wasm-pack` précompilées exigées
+  par les clients, les smokes et le packaging.
 - Données/config privées : `config/production.php`, l'emplacement optionnel
   `deployment/namecheap/config/production.php` et `server-php/data/*` sont
   exclus; seuls l'exemple de config et le README de données sont suivis.
@@ -126,28 +126,28 @@ HttpOnly/SameSite et SMTP pour l'activation/récupération à usage unique.
 
 Préparer PHP/PDO, Node, Rust/Cargo, `wasm-pack`, Chromium et, selon le test, les
 outils MySQL. Le dépôt ne fournit pas d'installateur local pour cet outillage.
-Construire le WASM, puis lancer les deux serveurs dans des terminaux distincts :
+Construire les deux WASM, puis lancer les deux serveurs dans des terminaux distincts :
 
 ```bash
-cd wasm
-wasm-pack build --target web
-cd ..
+(cd wasm && wasm-pack build --target web)
+(cd hello-wasm && wasm-pack build --target web)
 php -d upload_max_filesize=25M -d post_max_size=64M \
   -S 127.0.0.1:8021 -t server-php/public server-php/public/index.php
 php -S 127.0.0.1:8016 -t .
 ```
 
 Ouvrir `http://127.0.0.1:8016/app/index.html?lang=fr&php_base=http%3A%2F%2F127.0.0.1%3A8021`.
+La validation multi-app est sous `http://127.0.0.1:8016/hello-app/`.
 
 ```bash
 NICHOIR_REQUIRE_BROWSER=1 scripts/test-all.sh
 scripts/test-auth-security.sh
-node scripts/mesh-smoke.mjs
+node scripts/mesh-smoke.mjs && node scripts/hello-wasm-smoke.mjs
 scripts/build-cpanel-artifact.sh /tmp/nichoir-cpanel-artifact
 scripts/release-check.sh /tmp/nichoir-release-candidate
 ```
 
-Le gate complet, le smoke WASM, le builder et la release consomment `wasm/pkg/`
+Le gate complet, les smokes, le builder et la release consomment les deux `pkg/`
 sans lancer `wasm-pack`. Le workflow GitHub appelle aussi le gate sans étape de
 build WASM : sur un checkout propre, ce prérequis doit être satisfait.
 L'artefact est copié par allowlist entre `public_html/` et `nichoir_private/` et
@@ -167,17 +167,16 @@ refuse docs, tests, Rust, installateur, secrets et données runtime.
 
 ## Reprendre le travail
 
-1. Aucun `AGENTS.md` racine n'est versionné; commencer par ce README.
+1. Lire [`AGENTS.md`](AGENTS.md), limité à ce dépôt, puis ce README.
 2. Lire le README de la section concernée avant son code détaillé.
-3. Consulter [`docs/architecture.mmd`](docs/architecture.mmd) pour les flux et
-   [`docs/launch-readiness-plan.md`](docs/launch-readiness-plan.md) pour l'état
-   de lancement; cet état n'est volontairement pas dupliqué ici.
+3. Pour le chantier actif, lire la [reprise multi-WASM](docs/multi-wasm-handover.md),
+   puis le [contrat de plateforme](docs/multi-wasm-platform-plan.md).
 4. Exécuter le test ciblé, puis le gate complet après un changement transversal.
 
 ## Documentation par section
 
-- Modules actifs : [`app/README.md`](app/README.md),
-  [`wasm/README.md`](wasm/README.md) et [`server-php/README.md`](server-php/README.md).
+- Modules actifs : [`app/README.md`](app/README.md), [`wasm/README.md`](wasm/README.md),
+  [`hello-app/README.md`](hello-app/README.md), [`hello-wasm/README.md`](hello-wasm/README.md) et [`server-php/README.md`](server-php/README.md).
 - Qualité/release : [`tests/README.md`](tests/README.md),
   [`scripts/README.md`](scripts/README.md) et
   [`deployment/namecheap/README.md`](deployment/namecheap/README.md).
@@ -188,13 +187,13 @@ refuse docs, tests, Rust, installateur, secrets et données runtime.
 ## Sources de vérité
 
 - Entrypoints : [`server-php/public/index.php`](server-php/public/index.php),
-  [`app/app.js`](app/app.js), [`wasm/src/lib.rs`](wasm/src/lib.rs).
-- Apps/exports : [`server-php/src/credits.php`](server-php/src/credits.php); quantités
-  d'offres : [`server-php/src/stripe.php`](server-php/src/stripe.php) + `app_settings`.
+  [`app/app.js`](app/app.js), [`wasm/src/lib.rs`](wasm/src/lib.rs) et
+  [`hello-app/app.js`](hello-app/app.js).
+- Apps/exports : [`server-php/src/credits.php`](server-php/src/credits.php); quantités d'offres : [`server-php/src/stripe.php`](server-php/src/stripe.php) + `app_settings`.
 - Schéma : [`server-php/migrations/`](server-php/migrations/) et miroir MySQL
   dans [`server-php/src/db.php`](server-php/src/db.php).
 - Release : [`scripts/test-all.sh`](scripts/test-all.sh),
   [`scripts/build-cpanel-artifact.sh`](scripts/build-cpanel-artifact.sh),
   [`docs/release-operations.md`](docs/release-operations.md).
-- Lancement : [`docs/launch-readiness-plan.md`](docs/launch-readiness-plan.md); crédits : [`docs/credit-accounting-remediation-plan.md`](docs/credit-accounting-remediation-plan.md);
+- État : [`docs/launch-readiness-plan.md`](docs/launch-readiness-plan.md) et [`docs/multi-wasm-handover.md`](docs/multi-wasm-handover.md); contrats : [`docs/credit-accounting-remediation-plan.md`](docs/credit-accounting-remediation-plan.md) et [`docs/multi-wasm-platform-plan.md`](docs/multi-wasm-platform-plan.md);
   récupération : [`docs/password-recovery-security-audit.md`](docs/password-recovery-security-audit.md).

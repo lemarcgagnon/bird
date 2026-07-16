@@ -34,6 +34,8 @@ public_html/
   index.php, .htaccess, CSS/JS/audio publics
   app/                 shell, app.js, style.css, Three.js local
   wasm/pkg/            wasm.js, wasm_bg.wasm
+  hello-app/           shell, app.js, style.css du test multi-WASM
+  hello-wasm/pkg/      hello_wasm.js, hello_wasm_bg.wasm
 nichoir_private/
   config/production.php
   server-php/bin/      migrate.php, run-retention-cleanup.php
@@ -55,7 +57,7 @@ nichoir_private/
 
 ## Dépendances
 
-- Amont : build `wasm/pkg`, assets de `app/`, runtime `server-php/` et config
+- Amont : builds `wasm/pkg`/`hello-wasm/pkg`, clients navigateur, runtime PHP et config
   privée fournie par l'opérateur.
 - Aval : Apache/cPanel, MySQL/MariaDB, cron de rétention, monitoring et
   navigateur sur un même origin.
@@ -79,6 +81,9 @@ nichoir_private/
 
 ## Avant de modifier
 
+- Pour ajouter une app au packaging, suivre le
+  [plan multi-WASM](../../docs/multi-wasm-platform-plan.md) et vérifier l'état
+  du [document de reprise](../../docs/multi-wasm-handover.md).
 - Rebuild WASM et lancer le smoke artefact après tout changement d'asset ou de
   chemin runtime.
 - Vérifier que `production.example.php` contient les nouveaux noms sans secret.

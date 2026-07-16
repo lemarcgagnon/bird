@@ -117,6 +117,11 @@ for required in \
   public_html/app/vendor/three.module.min.js \
   public_html/wasm/pkg/wasm.js \
   public_html/wasm/pkg/wasm_bg.wasm \
+  public_html/hello-app/index.html \
+  public_html/hello-app/app.js \
+  public_html/hello-app/style.css \
+  public_html/hello-wasm/pkg/hello_wasm.js \
+  public_html/hello-wasm/pkg/hello_wasm_bg.wasm \
   nichoir_private/server-php/bin/migrate.php \
   nichoir_private/server-php/bin/run-retention-cleanup.php; do
   if [ ! -s "$ARTIFACT/$required" ]; then
@@ -146,6 +151,11 @@ request_asset '/app/style.css' 'text/css' 'Artifact WASM app stylesheet'
 request_asset '/app/vendor/three.module.min.js' '(application|text)/javascript' 'Artifact app Three.js module'
 request_asset '/wasm/pkg/wasm.js' '(application|text)/javascript' 'Artifact WASM loader'
 request_asset '/wasm/pkg/wasm_bg.wasm' 'application/wasm' 'Artifact WASM binary'
+request_asset '/hello-app/index.html' 'text/html' 'Artifact Hello WASM app shell'
+request_asset '/hello-app/app.js' '(application|text)/javascript' 'Artifact Hello app JavaScript'
+request_asset '/hello-app/style.css' 'text/css' 'Artifact Hello app stylesheet'
+request_asset '/hello-wasm/pkg/hello_wasm.js' '(application|text)/javascript' 'Artifact Hello WASM loader'
+request_asset '/hello-wasm/pkg/hello_wasm_bg.wasm' 'application/wasm' 'Artifact Hello WASM binary'
 
 for route in '/' '/pricing' '/library' '/about' '/contact' '/terms' '/legal' '/account' '/gestion-nichoir/login'; do
   STATUS="$(curl --silent --show-error --output "$TMP_ROOT/body" --write-out '%{http_code}' "$BASE_URL$route")"
@@ -216,6 +226,24 @@ if [ -n "$BROWSER_BIN" ]; then
     echo "Artifact WASM app did not replace its loading shell in Chromium." >&2
     sed -n '1,160p' "$TMP_ROOT/app-browser.log" >&2
     sed -n '1,220p' "$TMP_ROOT/app-dom.html" >&2
+    exit 1
+  fi
+
+  "$BROWSER_BIN" \
+    --headless \
+    --no-sandbox \
+    --disable-dev-shm-usage \
+    --virtual-time-budget=5000 \
+    --dump-dom \
+    "$BASE_URL/hello-app/" \
+    > "$TMP_ROOT/hello-app-dom.html" \
+    2> "$TMP_ROOT/hello-app-browser.log"
+  if ! grep -q 'data-wasm-ready="true"' "$TMP_ROOT/hello-app-dom.html" || \
+     ! grep -q 'data-app-id="hello_wasm"' "$TMP_ROOT/hello-app-dom.html" || \
+     ! grep -q '<span data-product-cost="">1</span>' "$TMP_ROOT/hello-app-dom.html"; then
+    echo "Artifact Hello app did not initialize its WASM/catalog contract in Chromium." >&2
+    sed -n '1,160p' "$TMP_ROOT/hello-app-browser.log" >&2
+    sed -n '1,220p' "$TMP_ROOT/hello-app-dom.html" >&2
     exit 1
   fi
   for pattern in \
@@ -305,5 +333,6 @@ echo "- packaged public assets are present and byte-identical"
 echo "- packaged asset routes and public pages return 200"
 if [ -n "$BROWSER_BIN" ]; then
   echo "- Chromium renders the homepage and initialized WASM viewer at desktop and 320 px"
+  echo "- Chromium initializes the second Hello World WASM and its one-credit catalog product"
   echo "- rendered tab, panel, toggle and movable viewer palette semantics are present"
 fi

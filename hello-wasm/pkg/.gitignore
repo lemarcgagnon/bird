@@ -1,0 +1,8 @@
+*
+!.gitignore
+!README.md
+!package.json
+!hello_wasm.js
+!hello_wasm.d.ts
+!hello_wasm_bg.wasm
+!hello_wasm_bg.wasm.d.ts

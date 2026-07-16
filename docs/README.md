@@ -35,6 +35,11 @@ explicites.
 - [`credit-accounting-remediation-plan.md`](credit-accounting-remediation-plan.md) :
   invariants et phases anti-dérive pour fiabiliser grants, réservations, débits
   et affichage du portefeuille de crédits.
+- [`multi-wasm-platform-plan.md`](multi-wasm-platform-plan.md) : décision produit,
+  frontières, contrat frontend et checklist d'intégration pour relier plusieurs
+  applications WASM au même compte et au même portefeuille.
+- [`multi-wasm-handover.md`](multi-wasm-handover.md) : état courant vérifié,
+  lacunes, ordre de reprise et prochaine action du chantier multi-WASM.
 - `refactoring-*.md` : plan, contrat de non-régression, smoke, journal et reprise.
 - [`hig-ux-audit-2026-06-23.md`](hig-ux-audit-2026-06-23.md) : audit UX/HIG de
   référence.
@@ -47,6 +52,11 @@ explicites.
   du lancement.
 - [`hardening-source-of-truth.md`](hardening-source-of-truth.md) : décisions de
   durcissement à comparer au code courant.
+- [`multi-wasm-platform-plan.md`](multi-wasm-platform-plan.md) : plan actif du
+  portail d'applications et du shell partagé, distinct du contrat comptable
+  déjà implémenté.
+- [`multi-wasm-handover.md`](multi-wasm-handover.md) : seul propriétaire de
+  l'avancement courant du chantier multi-WASM.
 
 ## Dépendances
 

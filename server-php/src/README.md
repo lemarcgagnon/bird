@@ -74,6 +74,8 @@ l'hébergement cible.
   entitlement reste identifié par le couple stable `(app_id, product_code)`.
 - Une autorisation réserve le crédit utilisable; annulation, expiration ou
   consommation libèrent la réservation, et seule la consommation débite.
+- La politique `model_fingerprint` autorise une reprise gratuite du même
+  produit; `always_charge` ignore tout fingerprint fourni par le client.
 - Les autorisations client sont en base mais les autorisations admin coût zéro
   restent en session afin de ne pas créer de faux mouvements client.
 - Les scripts PHP inline utilisent un nonce CSP par réponse afin de supprimer
@@ -86,6 +88,9 @@ l'hébergement cible.
 
 ## Avant de modifier
 
+- Pour le registre, les pages ou le contrat commercial multi-WASM, lire le
+  [plan de plateforme](../../docs/multi-wasm-platform-plan.md) et son
+  [document de reprise](../../docs/multi-wasm-handover.md).
 - Vérifier les consommateurs procéduraux avant de renommer une fonction ou une
   constante globale.
 - Maintenir les branches SQLite et MySQL ensemble.

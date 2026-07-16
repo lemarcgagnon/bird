@@ -67,6 +67,10 @@ php -r '
   $payload = json_decode(file_get_contents($argv[1]), true);
   if (!is_array($payload) || count($payload["items"] ?? []) !== 1) exit(1);
   if (array_key_exists("app_original_url", $payload["items"][0])) exit(2);
+  $views = $payload["items"][0]["preview_views"] ?? [];
+  foreach (["iso", "front", "top", "side"] as $view) {
+    if (!is_string($views[$view] ?? null) || !str_contains($views[$view], "view=" . $view)) exit(3);
+  }
 ' "$TMP_ROOT/body"
 
 STATUS="$(curl --silent --show-error --dump-header "$TMP_ROOT/headers" --output "$TMP_ROOT/body" --write-out '%{http_code}' "$BASE_URL/api/library/thumbnail?item_id=$ITEM_ID")"
@@ -77,6 +81,21 @@ php -r '
 ' "$TMP_ROOT/body"
 if ! grep -qi '^Content-Type: image/png' "$TMP_ROOT/headers"; then
   echo "Public PNG thumbnail returned the wrong content type." >&2
+  exit 1
+fi
+
+for view in iso front top side; do
+  STATUS="$(curl --silent --show-error --dump-header "$TMP_ROOT/headers" --output "$TMP_ROOT/preview-$view.png" --write-out '%{http_code}' "$BASE_URL/api/library/thumbnail?item_id=$ITEM_ID&view=$view")"
+  assert_status 200 "$STATUS" "Public $view PNG preview"
+  php -r '
+    $bytes = file_get_contents($argv[1]);
+    $size = is_string($bytes) ? getimagesizefromstring($bytes) : false;
+    if (!is_array($size) || $size[0] !== 512 || $size[1] !== 512 || ($size["mime"] ?? "") !== "image/png") exit(1);
+  ' "$TMP_ROOT/preview-$view.png"
+done
+UNIQUE_PREVIEW_HASHES="$(sha256sum "$TMP_ROOT"/preview-*.png | awk '{print $1}' | sort -u | wc -l)"
+if [ "$UNIQUE_PREVIEW_HASHES" -lt 2 ]; then
+  echo "Multi-angle public previews did not produce distinct images." >&2
   exit 1
 fi
 

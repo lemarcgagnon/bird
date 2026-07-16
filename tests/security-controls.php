@@ -39,5 +39,9 @@ security_test_assert(LIBRARY_MAX_STL_TRIANGLES === 2000000, 'Unexpected STL hard
 $appJs = file_get_contents(dirname(__DIR__) . '/app/app.js');
 security_test_assert(is_string($appJs) && str_contains($appJs, 'MAX_EXPORT_ZIP_BYTES = 50 * 1024 * 1024'), 'ZIP output ceiling is missing.');
 security_test_assert(str_contains($appJs, 'MAX_DECO_STL_TRIANGLES = 500000'), 'Browser STL triangle ceiling is missing.');
+security_test_assert(
+    str_contains($appJs, 'parseDecorLibraryStlBytes(bytes, DECO_LIBRARY_ALL_TRIANGLES)'),
+    'Local STL preview must render the validated geometry without sparse face sampling.'
+);
 
 echo "Static security controls: PASS\n";

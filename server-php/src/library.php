@@ -17,7 +17,8 @@ const LIBRARY_MAX_STL_TRIANGLES = 2000000;
 const LIBRARY_IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp'];
 const LIBRARY_STL_PREVIEW_MAX_TRIANGLES = 700;
 const LIBRARY_STL_PREVIEW_HIGH_MAX_TRIANGLES = 12000;
-const LIBRARY_STL_THUMBNAIL_MAX_TRIANGLES = 24000;
+const LIBRARY_STL_THUMBNAIL_MAX_TRIANGLES = 60000;
+const LIBRARY_STL_PREVIEW_VIEWS = ['iso', 'front', 'top', 'side'];
 
 function library_stl_upload_max_mb(PDO $pdo): int
 {
@@ -184,6 +185,32 @@ function library_thumbnail_path(array $item): string
     return library_storage_dir() . '/' . preg_replace('/\.[^.]+$/', '', $filename) . '.preview.png';
 }
 
+function library_stl_preview_view(string $view): string
+{
+    $view = strtolower(trim($view));
+    if (!in_array($view, LIBRARY_STL_PREVIEW_VIEWS, true)) {
+        throw new RuntimeException('invalid_stl_preview_view');
+    }
+    return $view;
+}
+
+function library_stl_thumbnail_variant_path(array $item, string $view): string
+{
+    $filename = library_safe_filename((string) ($item['filename'] ?? ''));
+    $base = preg_replace('/\.[^.]+$/', '', $filename);
+    return library_storage_dir() . '/' . $base . '.preview.' . library_stl_preview_view($view) . '.png';
+}
+
+function library_delete_stl_thumbnail_variants(array $item): void
+{
+    foreach (LIBRARY_STL_PREVIEW_VIEWS as $view) {
+        $path = library_stl_thumbnail_variant_path($item, $view);
+        if (is_file($path)) {
+            @unlink($path);
+        }
+    }
+}
+
 function library_app_image_path(string $filename): string
 {
     return library_app_image_dir() . '/' . library_safe_filename($filename);
@@ -235,7 +262,7 @@ function library_delete_app_image_assets(array $item): void
 
 function library_public_item(array $item): array
 {
-    return [
+    $public = [
         'id' => (int) $item['id'],
         'title' => (string) $item['title'],
         'description' => (string) ($item['description'] ?? ''),
@@ -248,6 +275,14 @@ function library_public_item(array $item): array
         'created_at' => (string) $item['created_at'],
         'thumbnail_url' => '/api/library/thumbnail?item_id=' . (int) $item['id'] . '&v=' . rawurlencode((string) ($item['updated_at'] ?? $item['created_at'] ?? '')),
     ];
+    if (library_is_stl_item($item)) {
+        $version = rawurlencode((string) ($item['updated_at'] ?? $item['created_at'] ?? ''));
+        $public['preview_views'] = [];
+        foreach (LIBRARY_STL_PREVIEW_VIEWS as $view) {
+            $public['preview_views'][$view] = '/api/library/thumbnail?item_id=' . (int) $item['id'] . '&view=' . $view . '&v=' . $version;
+        }
+    }
+    return $public;
 }
 
 function library_item_is_deleted(array $item): bool
@@ -470,6 +505,7 @@ function library_admin_archive(PDO $pdo, int $itemId): array
     if (is_file($thumbnailPath)) {
         @unlink($thumbnailPath);
     }
+    library_delete_stl_thumbnail_variants($item);
     library_delete_app_image_assets($item);
     return ['item' => $item, 'deleted_file' => $deletedFile, 'already_deleted' => $alreadyDeleted];
 }
@@ -764,7 +800,7 @@ function library_image_to_png_thumbnail(array $item, int $size = 512): string
     return $png;
 }
 
-function library_stl_to_png_thumbnail(array $item, int $size = 512): string
+function library_stl_to_png_thumbnail(array $item, int $size = 512, string $view = 'iso'): string
 {
     $path = library_item_path($item);
     $bytes = is_file($path) ? file_get_contents($path) : false;
@@ -775,86 +811,170 @@ function library_stl_to_png_thumbnail(array $item, int $size = 512): string
     $triangles = $looksAscii
         ? library_stl_vertices_from_ascii($bytes, LIBRARY_STL_THUMBNAIL_MAX_TRIANGLES)
         : library_stl_vertices_from_binary($bytes, LIBRARY_STL_THUMBNAIL_MAX_TRIANGLES);
-    return library_render_stl_top_png($triangles, $size);
+    return library_render_stl_view_png($triangles, $size, $view);
 }
 
-function library_render_stl_top_png(array $triangles, int $size = 512): string
+function library_stl_vec_cross(array $a, array $b): array
+{
+    return [
+        ($a[1] * $b[2]) - ($a[2] * $b[1]),
+        ($a[2] * $b[0]) - ($a[0] * $b[2]),
+        ($a[0] * $b[1]) - ($a[1] * $b[0]),
+    ];
+}
+
+function library_stl_vec_normalize(array $vector): array
+{
+    $length = sqrt(($vector[0] ** 2) + ($vector[1] ** 2) + ($vector[2] ** 2));
+    if (!is_finite($length) || $length < 0.0000001) {
+        return [0.0, 0.0, 1.0];
+    }
+    return [$vector[0] / $length, $vector[1] / $length, $vector[2] / $length];
+}
+
+function library_stl_vec_dot(array $a, array $b): float
+{
+    return ($a[0] * $b[0]) + ($a[1] * $b[1]) + ($a[2] * $b[2]);
+}
+
+function library_stl_view_frame(string $view): array
+{
+    $view = library_stl_preview_view($view);
+    $direction = match ($view) {
+        'front' => [0.0, 0.0, 1.0],
+        'top' => [0.0, 1.0, 0.0],
+        'side' => [1.0, 0.0, 0.0],
+        default => [0.82, 0.68, 1.18],
+    };
+    $upReference = $view === 'top' ? [0.0, 0.0, -1.0] : [0.0, 1.0, 0.0];
+    $direction = library_stl_vec_normalize($direction);
+    $right = library_stl_vec_normalize(library_stl_vec_cross($upReference, $direction));
+    $up = library_stl_vec_normalize(library_stl_vec_cross($direction, $right));
+    return [
+        'direction' => $direction,
+        'right' => $right,
+        'up' => $up,
+        'light' => library_stl_vec_normalize([-0.42, 0.88, 1.25]),
+    ];
+}
+
+function library_render_stl_view_png(array $triangles, int $size = 512, string $view = 'iso'): string
 {
     if ($triangles === []) {
         throw new RuntimeException('invalid_stl_preview');
     }
-    $image = library_create_preview_canvas($size);
-    $size = imagesx($image);
-    $border = max(18, (int) round($size * 0.08));
-    $points = [];
-    foreach ($triangles as $tri) {
-        if (!is_array($tri)) {
+    $frame = library_stl_view_frame($view);
+    $projected = [];
+    $minU = INF;
+    $maxU = -INF;
+    $minV = INF;
+    $maxV = -INF;
+    foreach ($triangles as $triangle) {
+        if (!is_array($triangle) || count($triangle) < 3) {
             continue;
         }
-        foreach ($tri as $point) {
-            if (is_array($point) && count($point) >= 3) {
-                $points[] = [(float) $point[0], (float) $point[1], (float) $point[2]];
+        $points = [];
+        foreach (array_slice($triangle, 0, 3) as $point) {
+            if (!is_array($point) || count($point) < 3) {
+                continue 2;
             }
+            $point = [(float) $point[0], (float) $point[1], (float) $point[2]];
+            $u = library_stl_vec_dot($point, $frame['right']);
+            $v = library_stl_vec_dot($point, $frame['up']);
+            $depth = library_stl_vec_dot($point, $frame['direction']);
+            $points[] = [$u, $v, $depth];
+            $minU = min($minU, $u);
+            $maxU = max($maxU, $u);
+            $minV = min($minV, $v);
+            $maxV = max($maxV, $v);
         }
+        $ab = [
+            (float) $triangle[1][0] - (float) $triangle[0][0],
+            (float) $triangle[1][1] - (float) $triangle[0][1],
+            (float) $triangle[1][2] - (float) $triangle[0][2],
+        ];
+        $ac = [
+            (float) $triangle[2][0] - (float) $triangle[0][0],
+            (float) $triangle[2][1] - (float) $triangle[0][1],
+            (float) $triangle[2][2] - (float) $triangle[0][2],
+        ];
+        $normal = library_stl_vec_normalize(library_stl_vec_cross($ab, $ac));
+        $diffuse = abs(library_stl_vec_dot($normal, $frame['light']));
+        $facing = abs(library_stl_vec_dot($normal, $frame['direction']));
+        $projected[] = [
+            'points' => $points,
+            'depth' => ($points[0][2] + $points[1][2] + $points[2][2]) / 3.0,
+            'light' => min(1.0, 0.3 + ($diffuse * 0.62) + ($facing * 0.08)),
+        ];
     }
-    if ($points === []) {
-        imagedestroy($image);
+    if ($projected === [] || !is_finite($minU) || !is_finite($minV)) {
         throw new RuntimeException('invalid_stl_preview');
     }
-    $xs = array_column($points, 0);
-    $ys = array_column($points, 1);
-    $zs = array_column($points, 2);
-    $minX = min($xs);
-    $maxX = max($xs);
-    $minY = min($ys);
-    $maxY = max($ys);
-    $minZ = min($zs);
-    $maxZ = max($zs);
-    $spanZ = max($maxZ - $minZ, 0.001);
-    $scale = min(($size - ($border * 2)) / max($maxX - $minX, 0.001), ($size - ($border * 2)) / max($maxY - $minY, 0.001));
-    $usedW = ($maxX - $minX) * $scale;
-    $usedH = ($maxY - $minY) * $scale;
-    $offsetX = (int) round(($size - $usedW) / 2);
-    $offsetY = (int) round(($size - $usedH) / 2);
-    $map = static function (array $point) use ($offsetX, $offsetY, $size, $scale, $minX, $minY): array {
-        return [
-            (int) round($offsetX + (((float) $point[0] - $minX) * $scale)),
-            (int) round($size - $offsetY - (((float) $point[1] - $minY) * $scale)),
-        ];
-    };
-    usort($triangles, static function (array $a, array $b): int {
-        $za = (((float) ($a[0][2] ?? 0)) + ((float) ($a[1][2] ?? 0)) + ((float) ($a[2][2] ?? 0))) / 3.0;
-        $zb = (((float) ($b[0][2] ?? 0)) + ((float) ($b[1][2] ?? 0)) + ((float) ($b[2][2] ?? 0))) / 3.0;
-        return $za <=> $zb;
-    });
-    $line = imagecolorallocatealpha($image, 64, 46, 28, 82);
-    foreach ($triangles as $tri) {
-        if (!is_array($tri) || count($tri) < 3) {
-            continue;
-        }
-        $a = $map($tri[0]);
-        $b = $map($tri[1]);
-        $c = $map($tri[2]);
-        $poly = [$a[0], $a[1], $b[0], $b[1], $c[0], $c[1]];
-        $avgZ = (((float) ($tri[0][2] ?? 0)) + ((float) ($tri[1][2] ?? 0)) + ((float) ($tri[2][2] ?? 0))) / 3.0;
-        $shade = ($avgZ - $minZ) / $spanZ;
-        $r = (int) round(214 - ($shade * 84));
-        $g = (int) round(154 - ($shade * 72));
-        $bcol = (int) round(86 - ($shade * 48));
-        $fill = imagecolorallocatealpha($image, max(65, $r), max(48, $g), max(28, $bcol), 34);
-        imagefilledpolygon($image, $poly, 3, $fill);
-        imagepolygon($image, $poly, 3, $line);
+
+    usort($projected, static fn(array $a, array $b): int => $a['depth'] <=> $b['depth']);
+    $image = library_create_preview_canvas($size);
+    $size = imagesx($image);
+    $border = max(24, (int) round($size * 0.09));
+    $spanU = max($maxU - $minU, 0.001);
+    $spanV = max($maxV - $minV, 0.001);
+    $scale = min(($size - ($border * 2)) / $spanU, ($size - ($border * 2)) / $spanV);
+    $usedW = $spanU * $scale;
+    $usedH = $spanV * $scale;
+    $offsetX = ($size - $usedW) / 2.0;
+    $offsetY = ($size - $usedH) / 2.0;
+
+    $gridColor = imagecolorallocate($image, 238, 239, 237);
+    $gridStep = max(28, (int) round($size / 12));
+    for ($grid = $gridStep; $grid < $size; $grid += $gridStep) {
+        imageline($image, $grid, 0, $grid, $size, $gridColor);
+        imageline($image, 0, $grid, $size, $grid, $gridColor);
     }
-    $frame = imagecolorallocatealpha($image, 180, 137, 89, 94);
-    imagerectangle($image, $offsetX, $offsetY, (int) round($offsetX + $usedW), (int) round($offsetY + $usedH), $frame);
+    $shadow = imagecolorallocatealpha($image, 44, 52, 61, 104);
+    imagefilledellipse(
+        $image,
+        (int) round($size / 2),
+        (int) round($offsetY + $usedH + ($border * 0.18)),
+        (int) round(min($usedW * 0.72, $size * 0.62)),
+        max(8, (int) round($size * 0.055)),
+        $shadow
+    );
+
+    $fills = [];
+    imagesetthickness($image, 2);
+    foreach ($projected as $triangle) {
+        $poly = [];
+        foreach ($triangle['points'] as $point) {
+            $poly[] = (int) round($offsetX + (($point[0] - $minU) * $scale));
+            $poly[] = (int) round($size - $offsetY - (($point[1] - $minV) * $scale));
+        }
+        $shadeKey = max(0, min(48, (int) round($triangle['light'] * 48)));
+        if (!isset($fills[$shadeKey])) {
+            $brightness = 0.48 + (($shadeKey / 48) * 0.62);
+            $fills[$shadeKey] = imagecolorallocate(
+                $image,
+                max(52, min(232, (int) round(202 * $brightness))),
+                max(44, min(166, (int) round(116 * $brightness))),
+                max(25, min(92, (int) round(38 * $brightness)))
+            );
+        }
+        imagefilledpolygon($image, $poly, 3, $fills[$shadeKey]);
+        imagepolygon($image, $poly, 3, $fills[$shadeKey]);
+    }
+    imagesetthickness($image, 1);
+
     ob_start();
-    imagepng($image);
+    imagepng($image, null, 7);
     $png = ob_get_clean();
     imagedestroy($image);
     if (!is_string($png) || $png === '') {
         throw new RuntimeException('thumbnail_render_failed');
     }
     return $png;
+}
+
+function library_render_stl_top_png(array $triangles, int $size = 512): string
+{
+    return library_render_stl_view_png($triangles, $size, 'iso');
 }
 
 function library_write_stl_png_thumbnail(array $item, int $size = 512): void
@@ -868,6 +988,7 @@ function library_write_stl_png_thumbnail(array $item, int $size = 512): void
         throw new RuntimeException('thumbnail_write_failed');
     }
     @chmod($thumbnailPath, 0664);
+    library_delete_stl_thumbnail_variants($item);
     library_mirror_thumbnail_to_app_images($item);
 }
 
@@ -914,9 +1035,30 @@ function library_touch_item_thumbnail(PDO $pdo, int $itemId): void
     $pdo->prepare('UPDATE library_items SET updated_at = CURRENT_TIMESTAMP WHERE id = ?')->execute([$itemId]);
 }
 
-function library_thumbnail_png(array $item, int $size = 512): string
+function library_stl_thumbnail_variant_png(array $item, string $view, int $size = 512): string
+{
+    $view = library_stl_preview_view($view);
+    $thumbnailPath = library_stl_thumbnail_variant_path($item, $view);
+    if (!is_file($thumbnailPath)) {
+        $png = library_stl_to_png_thumbnail($item, $size, $view);
+        if (file_put_contents($thumbnailPath, $png, LOCK_EX) === false) {
+            throw new RuntimeException('thumbnail_write_failed');
+        }
+        @chmod($thumbnailPath, 0664);
+    }
+    $png = file_get_contents($thumbnailPath);
+    if (!is_string($png) || $png === '') {
+        throw new RuntimeException('thumbnail_read_failed');
+    }
+    return $png;
+}
+
+function library_thumbnail_png(array $item, int $size = 512, string $view = ''): string
 {
     if (library_is_stl_item($item)) {
+        if (trim($view) !== '') {
+            return library_stl_thumbnail_variant_png($item, $view, $size);
+        }
         $thumbnailPath = library_thumbnail_path($item);
         if (!is_file($thumbnailPath)) {
             library_write_stl_png_thumbnail($item, $size);

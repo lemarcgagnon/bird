@@ -187,6 +187,13 @@ function createViewerToolbar(controller, options = {}) {
   return toolbar;
 }
 
+function viewerFitDistance(camera, width, height, radius, padding = 1.28) {
+  const verticalFov = THREE.MathUtils.degToRad(camera.fov);
+  const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * Math.max(width / Math.max(height, 1), 0.1));
+  const limitingFov = Math.max(THREE.MathUtils.degToRad(8), Math.min(verticalFov, horizontalFov));
+  return (Math.max(radius, 0.001) / Math.sin(limitingFov / 2)) * padding;
+}
+
 function renderGeometry(target, geometry, options = {}) {
   if (!geometry) {
     renderError(target, 'Preview STL indisponible');
@@ -199,9 +206,9 @@ function renderGeometry(target, geometry, options = {}) {
   const width = Math.max(120, options.width || target.clientWidth || 180);
   const height = Math.max(120, options.height || target.clientHeight || 180);
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#fffdf8');
+  scene.background = new THREE.Color('#eef1f4');
 
-  const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 100000);
+  const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100000);
   camera.up.copy(VIEW_UP);
   const renderer = new THREE.WebGLRenderer({
     antialias: true,
@@ -210,6 +217,12 @@ function renderGeometry(target, geometry, options = {}) {
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(width, height);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.98;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.domElement.tabIndex = 0;
   renderer.domElement.setAttribute('aria-label', DEFAULT_PREVIEW_LABEL);
   renderer.domElement.setAttribute('title', 'Glisser pour tourner/deplacer, molette pour zoomer');
 
@@ -225,30 +238,36 @@ function renderGeometry(target, geometry, options = {}) {
   }
   canvasHost.appendChild(renderer.domElement);
 
-  scene.add(new THREE.AmbientLight(0xffffff, 0.62));
-  const key = new THREE.DirectionalLight(0xfff0d6, 1.0);
-  key.position.set(3, -4, 5);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x344054, 1.05));
+  const key = new THREE.DirectionalLight(0xffffff, 1.8);
+  key.position.set(3, 4, 5);
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
   scene.add(key);
-  const fill = new THREE.DirectionalLight(0xdbeafe, 0.42);
-  fill.position.set(-4, 3, 4);
+  const fill = new THREE.DirectionalLight(0x9fc5ff, 0.55);
+  fill.position.set(-4, 2, -3);
   scene.add(fill);
+  const rim = new THREE.DirectionalLight(0xffc783, 0.4);
+  rim.position.set(2, -2, -4);
+  scene.add(rim);
 
-  const material = new THREE.MeshPhongMaterial({
-    color: 0xb86f17,
-    emissive: 0x2a1604,
-    emissiveIntensity: 0.08,
-    shininess: 28,
+  const material = new THREE.MeshStandardMaterial({
+    color: 0xc87522,
+    roughness: 0.48,
+    metalness: 0.03,
     side: THREE.DoubleSide,
   });
   const mesh = new THREE.Mesh(geometry, material);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
   const group = new THREE.Group();
   group.add(mesh);
   const vertexCount = geometry.getAttribute('position')?.count || 0;
   const edgeLimit = Number(options.edgeVertexLimit || EDGE_VERTEX_LIMIT);
   if (options.showEdges !== false && vertexCount <= edgeLimit) {
     const edges = new THREE.LineSegments(
-      new THREE.EdgesGeometry(geometry, 20),
-      new THREE.LineBasicMaterial({ color: 0x5f3b16, transparent: true, opacity: 0.55 })
+      new THREE.EdgesGeometry(geometry, 28),
+      new THREE.LineBasicMaterial({ color: 0x4b2b12, transparent: true, opacity: 0.28 })
     );
     group.add(edges);
   }
@@ -257,12 +276,36 @@ function renderGeometry(target, geometry, options = {}) {
   const box = new THREE.Box3().setFromObject(group);
   const center = box.getCenter(new THREE.Vector3());
   const size = box.getSize(new THREE.Vector3());
-  const radius = Math.max(size.x, size.y, size.z, 1);
+  const radius = Math.max(size.length() / 2, 0.5);
   group.position.sub(center);
 
-  const baseDistance = radius * (options.distanceMultiplier || 2.0);
-  const minDistance = radius * 0.35;
-  const maxDistance = radius * 10;
+  const baseDistance = viewerFitDistance(camera, width, height, radius, options.fitPadding || 1.28);
+  const minDistance = radius * 0.55;
+  const maxDistance = radius * 18;
+
+  const gridSize = Math.max(radius * 3.2, 10);
+  const groundY = -(size.y / 2) - Math.max(radius * 0.025, 0.02);
+  const grid = new THREE.GridHelper(gridSize, 16, 0x8492a6, 0xb6c0cc);
+  grid.position.y = groundY;
+  grid.material.transparent = true;
+  grid.material.opacity = 0.3;
+  scene.add(grid);
+  const shadowPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(gridSize, gridSize),
+    new THREE.ShadowMaterial({ color: 0x1f2937, opacity: 0.2 })
+  );
+  shadowPlane.rotation.x = -Math.PI / 2;
+  shadowPlane.position.y = groundY - 0.002;
+  shadowPlane.receiveShadow = true;
+  scene.add(shadowPlane);
+  const shadowExtent = radius * 2.2;
+  key.shadow.camera.left = -shadowExtent;
+  key.shadow.camera.right = shadowExtent;
+  key.shadow.camera.top = shadowExtent;
+  key.shadow.camera.bottom = -shadowExtent;
+  key.shadow.camera.near = 0.01;
+  key.shadow.camera.far = radius * 12;
+  key.shadow.camera.updateProjectionMatrix();
   let targetDistance = baseDistance;
   let renderedDistance = baseDistance;
   let activeView = DEFAULT_VIEW;
@@ -327,8 +370,8 @@ function renderGeometry(target, geometry, options = {}) {
       if (Math.abs(candidate.dot(VIEW_UP)) < MAX_VERTICAL_DOT) targetCameraDir.copy(candidate);
     }
   };
-  camera.near = Math.max(radius / 1000, 0.01);
-  camera.far = radius * 40;
+  camera.near = Math.max(baseDistance / 1000, 0.01);
+  camera.far = baseDistance + (radius * 20);
   camera.updateProjectionMatrix();
 
   let dragging = false;
@@ -389,7 +432,7 @@ function renderGeometry(target, geometry, options = {}) {
     const nextView = VIEW_DIRECTIONS[name] ? name : DEFAULT_VIEW;
     activeView = nextView;
     targetCameraDir.copy(VIEW_DIRECTIONS[nextView]);
-    targetDistance = nextView === 'front' ? radius * 1.9 : baseDistance;
+    targetDistance = baseDistance;
     targetPanOffset.set(0, 0, 0);
     group.rotation.set(0, 0, 0);
     render();
@@ -436,7 +479,7 @@ function renderGeometry(target, geometry, options = {}) {
   if (shell && options.controls) {
     shell.insertBefore(createViewerToolbar(controller, options), canvasHost);
   }
-  setMode(options.mode || 'horizon');
+  setMode(options.mode || 'rotate');
   render(true);
   return controller;
 }
@@ -480,7 +523,7 @@ export async function renderOriginalStlUrlPreview(target, stlUrl, options = {}) 
       controls: true,
       width: Math.max(280, target.clientWidth || 360),
       height: Math.max(280, target.clientHeight || 360),
-      distanceMultiplier: 2.0,
+      fitPadding: 1.24,
       showEdges: loaded.triangles.length <= 60000,
       ...(options.viewerOptions || {}),
     });
@@ -521,7 +564,7 @@ export async function renderAdminOriginalStlViewers(root = document) {
       renderGeometry(target, geometry, {
         width: Math.max(240, target.clientWidth || 280),
         height: Math.max(240, target.clientHeight || 280),
-        distanceMultiplier: 2.0,
+        fitPadding: 1.24,
         showEdges: triangles.length <= 60000,
         controls: true,
       });
@@ -593,7 +636,7 @@ export function attachLibraryThumbnailEditor(root = document) {
           preserveDrawingBuffer: true,
           width: Math.max(360, stage.clientWidth || 512),
           height: Math.max(360, stage.clientHeight || 512),
-          distanceMultiplier: 2.0,
+          fitPadding: 1.24,
           controls: true,
         });
         currentController?.setView('iso');

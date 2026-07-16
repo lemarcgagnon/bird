@@ -920,7 +920,7 @@ function render_admin_library_panel(PDO $pdo): string
         <h2>Telechargements librairie recents</h2>
         <div class="table-wrap"><table><thead><tr><th>ID</th><th>Client</th><th>Fichier</th><th>Date</th></tr></thead><tbody>' . $downloadRows . '</tbody></table></div>
       </section>
-      <script type="module" src="/library-preview.js?v=20260619-stl-viewer-horizon-default"></script>
+      <script type="module" src="/library-preview.js?v=20260716-stl-preview-quality-v2"></script>
       <script nonce="' . h(csp_nonce()) . '">
         (() => {
           const prefix = "[nichoir library admin]";
@@ -983,7 +983,7 @@ function render_admin_library_panel(PDO $pdo): string
                 viewer.className = "library-thumbnail library-stl-viewer";
                 viewer.textContent = "Chargement preview STL...";
                 card.appendChild(viewer);
-                import("/library-preview.js?v=20260619-stl-viewer-horizon-default")
+                import("/library-preview.js?v=20260716-stl-preview-quality-v2")
                   .then((module) => module.renderLocalStlFilePreview(viewer, file))
                   .catch((error) => {
                     viewer.textContent = "Preview STL indisponible";
@@ -1014,7 +1014,7 @@ function render_admin_library_panel(PDO $pdo): string
               active: form.querySelector("[name=is_active]")?.checked
             });
           });
-          import("/library-preview.js?v=20260619-stl-viewer-horizon-default")
+          import("/library-preview.js?v=20260716-stl-preview-quality-v2")
             .then((module) => {
               module.renderAdminOriginalStlViewers(document);
               module.attachLibraryThumbnailEditor(document);

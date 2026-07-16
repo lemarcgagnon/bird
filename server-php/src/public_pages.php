@@ -323,9 +323,13 @@ function render_library_page(): void
                 authorize_error: "Download refused",
                 insufficient: "Not enough credits. Open your account to add credits.",
                 started: "Download started. Import the STL from your computer in the app decoration panel.",
-                preview: "Image preview",
+                preview: "Detailed preview",
                 preview_loading: "Loading preview...",
-                preview_error: "Preview unavailable"
+                preview_error: "Preview unavailable",
+                view_iso: "Isometric",
+                view_front: "Front",
+                view_top: "Top",
+                view_side: "Side"
               }
             : {
                 empty: "Aucun STL de librairie disponible pour le moment.",
@@ -338,9 +342,13 @@ function render_library_page(): void
                 authorize_error: "Telechargement refuse",
                 insufficient: "Credits insuffisants. Ouvre ton compte pour ajouter des credits.",
                 started: "Telechargement lance. Importe ensuite le STL depuis ton ordinateur dans le panneau Decor de l app.",
-                preview: "Apercu image",
+                preview: "Apercu detaille",
                 preview_loading: "Chargement de l apercu...",
-                preview_error: "Apercu indisponible"
+                preview_error: "Apercu indisponible",
+                view_iso: "Isometrique",
+                view_front: "Face",
+                view_top: "Haut",
+                view_side: "Cote"
               };
           const grid = document.querySelector("[data-library-grid]");
           const message = document.querySelector("[data-library-message]");
@@ -427,6 +435,52 @@ function render_library_page(): void
             if (lastPreviewFocus && document.contains(lastPreviewFocus)) lastPreviewFocus.focus();
             lastPreviewFocus = null;
           }
+          function renderPreviewViews(item) {
+            const views = [
+              ["iso", labels.view_iso],
+              ["front", labels.view_front],
+              ["top", labels.view_top],
+              ["side", labels.view_side]
+            ];
+            const shell = document.createElement("div");
+            shell.className = "library-user-image-viewer";
+            const toolbar = document.createElement("div");
+            toolbar.className = "library-viewer-toolbar library-user-image-toolbar";
+            toolbar.setAttribute("role", "toolbar");
+            toolbar.setAttribute("aria-label", labels.preview);
+            const imageStage = document.createElement("div");
+            imageStage.className = "library-user-image-stage";
+            const image = document.createElement("img");
+            image.className = "library-user-preview-image";
+            imageStage.appendChild(image);
+            const buttons = new Map();
+            const viewUrl = (view) => item.preview_views?.[view]
+              || `/api/library/thumbnail?item_id=${encodeURIComponent(item.id)}&view=${encodeURIComponent(view)}`;
+            const setView = (view, label) => {
+              buttons.forEach((button, name) => button.setAttribute("aria-pressed", name === view ? "true" : "false"));
+              image.classList.add("is-loading");
+              image.alt = `${labels.preview} ${item.title || item.original_filename || ""} · ${label}`;
+              image.src = viewUrl(view);
+            };
+            views.forEach(([view, label]) => {
+              const button = document.createElement("button");
+              button.type = "button";
+              button.className = "secondary";
+              button.textContent = label;
+              button.setAttribute("aria-pressed", "false");
+              button.addEventListener("click", () => setView(view, label));
+              buttons.set(view, button);
+              toolbar.appendChild(button);
+            });
+            image.addEventListener("load", () => image.classList.remove("is-loading"));
+            image.addEventListener("error", () => {
+              modalStage.textContent = labels.preview_error;
+              log("preview_modal_failed", { itemId: item.id, error: "preview_view_load_failed" });
+            });
+            shell.append(toolbar, imageStage);
+            modalStage.replaceChildren(shell);
+            setView("iso", labels.view_iso);
+          }
           async function openPreview(itemId) {
             const item = libraryItems.get(Number(itemId));
             if (!item || !modal || !modalStage) return;
@@ -439,16 +493,8 @@ function render_library_page(): void
             modalStage.replaceChildren();
             modalStage.textContent = labels.preview_loading;
             log("preview_modal_open", { itemId: item.id });
-            const previewImage = document.createElement("img");
-            previewImage.className = "library-user-preview-image";
-            previewImage.src = item.thumbnail_url || `/api/library/thumbnail?item_id=${encodeURIComponent(item.id)}`;
-            previewImage.alt = `${labels.preview} ${item.title || item.original_filename || ""}`;
-            previewImage.addEventListener("error", () => {
-              modalStage.textContent = labels.preview_error;
-              log("preview_modal_failed", { itemId: item.id, error: "thumbnail_load_failed" });
-            }, { once: true });
-            modalStage.replaceChildren(previewImage);
-            log("preview_modal_rendered", { itemId: item.id, source: "png_thumbnail" });
+            renderPreviewViews(item);
+            log("preview_modal_rendered", { itemId: item.id, source: "multi_angle_png" });
           }
           async function startDownload(itemId, button, source) {
             if (!itemId) return;

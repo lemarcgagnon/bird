@@ -29,6 +29,10 @@ sans envoyer les maillages lourds au backend.
   `/api/exports/quote`, `/authorize` et `/consume`.
 - Hooks `data-*` produits par Rust : interface DOM que `app.js` lie sans la
   reconstruire.
+- `data-deco-preview` : viewer local du STL importé, alimenté par les octets
+  déjà validés et rendu sans échantillonnage de faces.
+- `preview_views` des éléments de bibliothèque : quatre URLs PNG sécurisées
+  (`iso`, `front`, `top`, `side`), sans transfert de géométrie au navigateur.
 
 ## Fichiers repères
 
@@ -60,6 +64,10 @@ sans envoyer les maillages lourds au backend.
 
 - Générer les fichiers dans le navigateur afin de garder la géométrie lourde
   locale et de réduire la charge serveur.
+- Rendre le STL importé avec sa géométrie validée complète afin que l'aperçu
+  reflète fidèlement la décoration avant fabrication.
+- Utiliser des vues PNG multi-angles pour la bibliothèque publique afin de
+  montrer la forme sans livrer l'original payant ni une géométrie exploitable.
 - Garder PHP autoritaire pour la facturation afin de ne jamais faire confiance
   à un coût ou un solde côté client.
 - Servir Three.js localement afin de garantir le packaging hors CDN et la CSP.
@@ -70,6 +78,8 @@ sans envoyer les maillages lourds au backend.
 
 - Tracer les hooks `data-*` jusque dans `wasm/src/lib.rs` avant de changer le
   DOM ou les bindings.
+- Conserver le cycle de vie des renderers Three.js lors d'un nouveau rendu du
+  shell afin d'éviter plusieurs boucles WebGL ou des ressources non libérées.
 - Tester un export normal, un re-téléchargement, un refus de crédits et le coût
   zéro admin après toute modification du flux de téléchargement.
 - Vérifier FR/EN, clavier et 320 px après tout changement d'interface.

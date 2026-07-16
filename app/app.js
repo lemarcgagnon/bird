@@ -314,14 +314,15 @@ const I18N = {
     decor_preview_empty: 'Apercu apres chargement',
     decor_stl_preview: 'STL importe',
     decor_preview_alt: 'Apercu du decor charge',
+    decor_preview_controls: 'Glisser pour tourner · molette pour zoomer',
     decor_library_title: 'Librairie de decors',
     decor_library_body: 'Telecharge un fichier de la librairie avec credits, puis importe le STL telecharge dans la zone ci-dessus.',
     decor_library_open: 'Ouvrir librairie',
     decor_library_refresh: 'Actualiser',
     decor_library_download: 'Telecharger',
-    decor_library_preview: 'Apercu 3D',
-    decor_library_preview_title: 'Apercu avant telechargement',
-    decor_library_preview_loading: 'Chargement de l apercu 3D...',
+    decor_library_preview: 'Apercu detaille',
+    decor_library_preview_title: 'Apercu sous plusieurs angles',
+    decor_library_preview_loading: 'Chargement de l apercu...',
     decor_library_preview_close: 'Fermer',
     decor_library_view_iso: 'Iso',
     decor_library_view_front: 'Face',
@@ -489,14 +490,15 @@ const I18N = {
     decor_preview_empty: 'Preview after upload',
     decor_stl_preview: 'Imported STL',
     decor_preview_alt: 'Uploaded decoration preview',
+    decor_preview_controls: 'Drag to rotate · wheel to zoom',
     decor_library_title: 'Decor library',
     decor_library_body: 'Download a library file with credits, then import the downloaded STL in the drop zone above.',
     decor_library_open: 'Open library',
     decor_library_refresh: 'Refresh',
     decor_library_download: 'Download',
-    decor_library_preview: '3D preview',
-    decor_library_preview_title: 'Preview before download',
-    decor_library_preview_loading: 'Loading 3D preview...',
+    decor_library_preview: 'Detailed preview',
+    decor_library_preview_title: 'Multi-angle preview',
+    decor_library_preview_loading: 'Loading preview...',
     decor_library_preview_close: 'Close',
     decor_library_view_iso: 'Iso',
     decor_library_view_front: 'Front',
@@ -567,6 +569,9 @@ let params = null;
 let frameId = null;
 let activeTab = 'dim';
 let viewerState = null;
+let fitViewerOnNextRender = true;
+let decoUploadPreviewController = null;
+let decoUploadPreviewCache = null;
 let lastAccountFocus = null;
 let accountState = {
   user: null,
@@ -730,6 +735,7 @@ function toggleTheme() {
   theme = theme === 'dark' ? 'light' : 'dark';
   localStorage.setItem(THEME_KEY, theme);
   applyTheme();
+  updateDecoUploadUi();
   renderViewer();
 }
 
@@ -751,6 +757,7 @@ let cameraState = {
 
 function resetCameraView() {
   cameraState = initialCameraState();
+  fitViewerOnNextRender = true;
   renderViewer();
 }
 
@@ -1011,6 +1018,7 @@ async function loadDecoFile(file) {
         sourceName: file.name,
         sourceBytes: file.size,
       });
+      fitViewerOnNextRender = true;
       setDecoStatus(tr('decor_stl_loaded'), 'ok');
     } else if (kind.isSvg) {
       const svgText = assertSafeSvgText(await file.text());
@@ -1443,6 +1451,13 @@ function createDecorLibraryViewerToolbar(controller) {
   return toolbar;
 }
 
+function decorViewerFitDistance(camera, width, height, radius, padding = 1.28) {
+  const verticalFov = THREE.MathUtils.degToRad(camera.fov);
+  const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * Math.max(width / Math.max(height, 1), 0.1));
+  const limitingFov = Math.max(THREE.MathUtils.degToRad(8), Math.min(verticalFov, horizontalFov));
+  return (Math.max(radius, 0.001) / Math.sin(limitingFov / 2)) * padding;
+}
+
 function renderDecorLibraryStlGeometry(target, geometry, options = {}) {
   if (!geometry) {
     target.textContent = tr('decor_library_error', { error: 'preview' });
@@ -1455,12 +1470,19 @@ function renderDecorLibraryStlGeometry(target, geometry, options = {}) {
   const width = Math.max(options.minWidth || 64, target.clientWidth || options.width || 72);
   const height = Math.max(options.minHeight || 64, target.clientHeight || options.height || 72);
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#fffaf1');
-  const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 100000);
+  scene.background = new THREE.Color(options.background || '#eef1f4');
+  const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100000);
   camera.up.copy(DECO_LIBRARY_VIEW_UP);
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(width, height);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.98;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.domElement.tabIndex = 0;
+  renderer.domElement.setAttribute('aria-label', tr('decor_library_preview_title'));
   renderer.domElement.setAttribute('title', `${tr('decor_library_rotate')} / ${tr('decor_library_move')}`);
   let canvasHost = target;
   let shell = null;
@@ -1474,41 +1496,79 @@ function renderDecorLibraryStlGeometry(target, geometry, options = {}) {
   }
   canvasHost.appendChild(renderer.domElement);
 
-  scene.add(new THREE.AmbientLight(0xffffff, 0.62));
-  const key = new THREE.DirectionalLight(0xfff0d6, 1.0);
-  key.position.set(3, -4, 5);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x344054, 1.05));
+  const key = new THREE.DirectionalLight(0xffffff, 1.8);
+  key.position.set(3, 4, 5);
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
   scene.add(key);
-  const fill = new THREE.DirectionalLight(0xdbeafe, 0.42);
-  fill.position.set(-4, 3, 4);
+  const fill = new THREE.DirectionalLight(0x9fc5ff, 0.55);
+  fill.position.set(-4, 2, -3);
   scene.add(fill);
+  const rim = new THREE.DirectionalLight(0xffc783, 0.4);
+  rim.position.set(2, -2, -4);
+  scene.add(rim);
 
-  const mesh = new THREE.Mesh(geometry, new THREE.MeshPhongMaterial({
-    color: 0xb86f17,
-    emissive: 0x2a1604,
-    emissiveIntensity: 0.08,
-    shininess: 28,
+  const material = new THREE.MeshStandardMaterial({
+    color: options.color || 0xc87522,
+    roughness: 0.48,
+    metalness: 0.03,
     side: THREE.DoubleSide,
-  }));
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
   const group = new THREE.Group();
   group.add(mesh);
+  const ownedResources = [material];
   const vertexCount = geometry.getAttribute('position')?.count || 0;
   if (options.showEdges !== false && vertexCount <= DECO_LIBRARY_EDGE_VERTEX_LIMIT) {
+    const edgeGeometry = new THREE.EdgesGeometry(geometry, 28);
+    const edgeMaterial = new THREE.LineBasicMaterial({ color: 0x4b2b12, transparent: true, opacity: 0.28 });
     const edges = new THREE.LineSegments(
-      new THREE.EdgesGeometry(geometry, 20),
-      new THREE.LineBasicMaterial({ color: 0x5f3b16, transparent: true, opacity: 0.55 })
+      edgeGeometry,
+      edgeMaterial
     );
     group.add(edges);
+    ownedResources.push(edgeGeometry, edgeMaterial);
   }
   scene.add(group);
 
   const box = new THREE.Box3().setFromObject(group);
   const center = box.getCenter(new THREE.Vector3());
   const size = box.getSize(new THREE.Vector3());
-  const radius = Math.max(size.x, size.y, size.z, 1);
+  const radius = Math.max(size.length() / 2, 0.5);
   group.position.sub(center);
-  const baseDistance = radius * (options.distanceMultiplier || 2.0);
-  const minDistance = radius * 0.35;
-  const maxDistance = radius * 10;
+  const baseDistance = decorViewerFitDistance(camera, width, height, radius, options.fitPadding || 1.28);
+  const minDistance = radius * 0.55;
+  const maxDistance = radius * 18;
+
+  const gridSize = Math.max(radius * 3.2, 10);
+  const groundY = -(size.y / 2) - Math.max(radius * 0.025, 0.02);
+  const grid = new THREE.GridHelper(gridSize, 16, 0x8492a6, 0xb6c0cc);
+  grid.position.y = groundY;
+  grid.material.transparent = true;
+  grid.material.opacity = 0.3;
+  scene.add(grid);
+  ownedResources.push(grid.geometry, grid.material);
+
+  const shadowGeometry = new THREE.PlaneGeometry(gridSize, gridSize);
+  const shadowMaterial = new THREE.ShadowMaterial({ color: 0x1f2937, opacity: 0.2 });
+  const shadowPlane = new THREE.Mesh(shadowGeometry, shadowMaterial);
+  shadowPlane.rotation.x = -Math.PI / 2;
+  shadowPlane.position.y = groundY - 0.002;
+  shadowPlane.receiveShadow = true;
+  scene.add(shadowPlane);
+  ownedResources.push(shadowGeometry, shadowMaterial);
+
+  const shadowExtent = radius * 2.2;
+  key.shadow.camera.left = -shadowExtent;
+  key.shadow.camera.right = shadowExtent;
+  key.shadow.camera.top = shadowExtent;
+  key.shadow.camera.bottom = -shadowExtent;
+  key.shadow.camera.near = 0.01;
+  key.shadow.camera.far = radius * 12;
+  key.shadow.camera.updateProjectionMatrix();
   let targetDistance = baseDistance;
   let renderedDistance = baseDistance;
   let activeView = DECO_LIBRARY_DEFAULT_VIEW;
@@ -1571,8 +1631,8 @@ function renderDecorLibraryStlGeometry(target, geometry, options = {}) {
       if (Math.abs(candidate.dot(DECO_LIBRARY_VIEW_UP)) < DECO_LIBRARY_MAX_VERTICAL_DOT) targetCameraDir.copy(candidate);
     }
   };
-  camera.near = Math.max(radius / 1000, 0.01);
-  camera.far = radius * 40;
+  camera.near = Math.max(baseDistance / 1000, 0.01);
+  camera.far = baseDistance + (radius * 20);
   camera.updateProjectionMatrix();
   let dragging = false;
   let lastX = 0;
@@ -1621,6 +1681,25 @@ function renderDecorLibraryStlGeometry(target, geometry, options = {}) {
     targetDistance = Math.min(maxDistance, Math.max(minDistance, targetDistance * (event.deltaY > 0 ? 1.08 : 0.92)));
     render();
   }, { passive: false });
+  renderer.domElement.addEventListener('keydown', (event) => {
+    const step = event.shiftKey ? 36 : 14;
+    if (event.key === 'ArrowLeft') orbitCamera(-step, 0);
+    else if (event.key === 'ArrowRight') orbitCamera(step, 0);
+    else if (event.key === 'ArrowUp') orbitCamera(0, -step);
+    else if (event.key === 'ArrowDown') orbitCamera(0, step);
+    else if (event.key === '+' || event.key === '=') targetDistance = Math.max(minDistance, targetDistance * 0.9);
+    else if (event.key === '-' || event.key === '_') targetDistance = Math.min(maxDistance, targetDistance * 1.1);
+    else if (event.key === 'Home') {
+      event.preventDefault();
+      reset();
+      return;
+    }
+    else return;
+    event.preventDefault();
+    activeView = 'custom';
+    render();
+    emitState();
+  });
   const setMode = (mode) => {
     interactionMode = mode === 'pan' || mode === 'horizon' ? mode : 'rotate';
     canvasHost.classList.toggle('is-pan-mode', interactionMode === 'pan');
@@ -1631,7 +1710,7 @@ function renderDecorLibraryStlGeometry(target, geometry, options = {}) {
     const nextView = DECO_LIBRARY_VIEW_DIRECTIONS[name] ? name : DECO_LIBRARY_DEFAULT_VIEW;
     activeView = nextView;
     targetCameraDir.copy(DECO_LIBRARY_VIEW_DIRECTIONS[nextView]);
-    targetDistance = nextView === 'front' ? radius * 1.9 : baseDistance;
+    targetDistance = baseDistance;
     targetPanOffset.set(0, 0, 0);
     group.rotation.set(0, 0, 0);
     render();
@@ -1667,11 +1746,18 @@ function renderDecorLibraryStlGeometry(target, geometry, options = {}) {
       if (typeof listener === 'function') stateListeners.add(listener);
     },
     emitState,
+    dispose() {
+      if (animationFrame) window.cancelAnimationFrame(animationFrame);
+      stateListeners.clear();
+      ownedResources.forEach((resource) => resource?.dispose?.());
+      renderer.dispose();
+      renderer.domElement.remove();
+    },
   };
   if (shell && options.controls) {
     shell.insertBefore(createDecorLibraryViewerToolbar(controller), canvasHost);
   }
-  setMode(options.mode || 'horizon');
+  setMode(options.mode || 'rotate');
   render(true);
   return controller;
 }
@@ -1803,6 +1889,56 @@ function ensureDecorLibraryPreviewModal(panel) {
   return modal;
 }
 
+function renderDecorLibraryImageViews(stage, item, status) {
+  const views = [
+    ['iso', tr('decor_library_view_iso')],
+    ['front', tr('decor_library_view_front')],
+    ['top', tr('decor_library_view_top')],
+    ['side', tr('decor_library_view_side')],
+  ];
+  const shell = document.createElement('div');
+  shell.className = 'deco-library-image-viewer';
+  const toolbar = document.createElement('div');
+  toolbar.className = 'deco-library-viewer-toolbar deco-library-image-toolbar';
+  toolbar.setAttribute('role', 'toolbar');
+  toolbar.setAttribute('aria-label', tr('decor_library_preview_title'));
+  const imageStage = document.createElement('div');
+  imageStage.className = 'deco-library-image-stage';
+  const image = document.createElement('img');
+  image.className = 'deco-library-preview-image';
+  imageStage.appendChild(image);
+  const buttons = new Map();
+
+  const viewUrl = (view) => phpUrl(
+    item.preview_views?.[view]
+      || `/api/library/thumbnail?item_id=${encodeURIComponent(item.id)}&view=${encodeURIComponent(view)}`
+  );
+  const setView = (view, label) => {
+    buttons.forEach((button, name) => button.setAttribute('aria-pressed', name === view ? 'true' : 'false'));
+    image.classList.add('is-loading');
+    image.alt = `${tr('decor_library_preview_title')} ${item.title || item.original_filename || ''} · ${label}`;
+    image.src = viewUrl(view);
+    if (status) status.textContent = label;
+  };
+  views.forEach(([view, label]) => {
+    const iconName = { iso: 'cube', front: 'door', top: 'panels', side: 'dimensions' }[view];
+    const button = decorLibraryButton(label, label, () => setView(view, label), iconName);
+    button.setAttribute('aria-pressed', 'false');
+    buttons.set(view, button);
+    toolbar.appendChild(button);
+  });
+  image.addEventListener('load', () => image.classList.remove('is-loading'));
+  image.addEventListener('error', () => {
+    stage.textContent = tr('decor_library_error', { error: 'preview' });
+    stage.classList.add('deco-library-stl-error');
+    if (status) status.textContent = tr('decor_library_error', { error: 'preview' });
+    debugStlLog('decor library PNG view failed', { itemId: item.id, src: image.currentSrc || image.src });
+  });
+  shell.append(toolbar, imageStage);
+  stage.replaceChildren(shell);
+  setView('iso', tr('decor_library_view_iso'));
+}
+
 async function openDecorLibraryPreviewModal(panel, itemId) {
   const item = decorLibraryItemsById.get(Number(itemId));
   if (!item) return;
@@ -1827,21 +1963,11 @@ async function openDecorLibraryPreviewModal(panel, itemId) {
   if (status) status.textContent = '';
   debugStlLog('decor library preview modal opened', { itemId: item.id });
   if (stage) {
-    const previewImage = document.createElement('img');
-    previewImage.className = 'deco-library-preview-image';
-    previewImage.src = phpUrl(item.thumbnail_url || `/api/library/thumbnail?item_id=${encodeURIComponent(item.id)}`);
-    previewImage.alt = `${tr('decor_library_preview_title')} ${item.title || item.original_filename || ''}`;
-    previewImage.addEventListener('error', () => {
-      stage.textContent = tr('decor_library_error', { error: 'preview' });
-      stage.classList.add('deco-library-stl-error');
-      if (status) status.textContent = tr('decor_library_error', { error: 'preview' });
-      debugStlLog('decor library PNG preview failed', { itemId: item.id });
-    }, { once: true });
-    stage.replaceChildren(previewImage);
+    renderDecorLibraryImageViews(stage, item, status);
   }
   debugStlLog('decor library preview modal rendered', {
     itemId: item.id,
-    source: 'png_thumbnail',
+    source: 'multi_angle_png',
   });
 }
 
@@ -3472,6 +3598,27 @@ function decoPreviewSrc(deco) {
   return `data:${mime};base64,${deco.sourceData}`;
 }
 
+function disposeDecoUploadPreview(clearCache = false) {
+  decoUploadPreviewController?.dispose?.();
+  decoUploadPreviewController = null;
+  if (clearCache && decoUploadPreviewCache) {
+    decoUploadPreviewCache.geometry?.dispose?.();
+    decoUploadPreviewCache = null;
+  }
+}
+
+function decoUploadPreviewGeometry(deco) {
+  if (!deco?.sourceData || deco.sourceType !== 'stl') return null;
+  if (decoUploadPreviewCache?.sourceData === deco.sourceData) return decoUploadPreviewCache.geometry;
+  disposeDecoUploadPreview(true);
+  const bytes = dataUrlToBytes(`data:model/stl;base64,${deco.sourceData}`);
+  const triangles = parseDecorLibraryStlBytes(bytes, DECO_LIBRARY_ALL_TRIANGLES);
+  const geometry = buildLibraryPreviewGeometry(triangles);
+  if (!geometry) return null;
+  decoUploadPreviewCache = { sourceData: deco.sourceData, geometry, triangleCount: triangles.length };
+  return geometry;
+}
+
 function updateDecoUploadUi() {
   const deco = activeDeco();
   const hasSource = decoHasSource(deco);
@@ -3484,17 +3631,40 @@ function updateDecoUploadUi() {
     dropzone.classList.toggle('is-empty', !hasSource);
   }
   if (preview) {
+    disposeDecoUploadPreview(false);
     preview.replaceChildren();
+    preview.classList.toggle('is-stl', hasSource && deco.sourceType === 'stl');
     if (hasSource && deco.sourceType === 'stl') {
-      const label = document.createElement('span');
-      label.textContent = tr('decor_stl_preview');
-      preview.appendChild(label);
+      try {
+        const geometry = decoUploadPreviewGeometry(deco);
+        decoUploadPreviewController = renderDecorLibraryStlGeometry(preview, geometry, {
+          minWidth: 180,
+          minHeight: 190,
+          fitPadding: 1.05,
+          showEdges: (decoUploadPreviewCache?.triangleCount || 0) <= 60000,
+          background: theme === 'dark' ? '#151b24' : '#eef1f4',
+        });
+        const label = document.createElement('strong');
+        label.className = 'deco-preview-badge';
+        label.textContent = tr('decor_stl_preview');
+        const hint = document.createElement('small');
+        hint.className = 'deco-preview-hint';
+        hint.textContent = tr('decor_preview_controls');
+        preview.append(label, hint);
+      } catch (error) {
+        console.warn('decor STL preview failed', error);
+        const label = document.createElement('span');
+        label.textContent = tr('decor_library_error', { error: 'preview' });
+        preview.appendChild(label);
+      }
     } else if (hasSource) {
+      disposeDecoUploadPreview(false);
       const img = document.createElement('img');
       img.src = decoPreviewSrc(deco);
       img.alt = tr('decor_preview_alt');
       preview.appendChild(img);
     } else {
+      disposeDecoUploadPreview(true);
       const empty = document.createElement('span');
       empty.textContent = tr('decor_preview_empty');
       preview.appendChild(empty);
@@ -3517,8 +3687,30 @@ function disposeViewerObjects(state) {
     state.scene.remove(state.group);
     state.group = null;
   }
+  if (state.environment) {
+    state.scene.remove(state.environment);
+    state.environment = null;
+  }
   state.disposables.forEach((item) => item.dispose && item.dispose());
   state.disposables = [];
+}
+
+function fitMainViewerToBounds(state, box) {
+  const size = box.getSize(new THREE.Vector3());
+  const radius = Math.max(size.length() / 2, 1);
+  const width = Math.max(state.width, 320);
+  const height = Math.max(state.height, 260);
+  const distance = decorViewerFitDistance(state.camera, width, height, radius, 1.12);
+  state.boundsRadius = radius;
+  state.minDistance = radius * 0.7;
+  state.maxDistance = radius * 14;
+  cameraState.target.set(0, 0, 0);
+  cameraState.dist = Math.min(state.maxDistance, Math.max(state.minDistance, distance));
+  state.camera.near = Math.max(distance / 1000, 0.05);
+  state.camera.far = distance + (radius * 24);
+  state.camera.updateProjectionMatrix();
+  state.hasFit = true;
+  updateViewerCamera(state);
 }
 
 function updateViewerCamera(state) {
@@ -3580,8 +3772,9 @@ function bindViewerMount(state, mount) {
     state.lastX = event.clientX;
     state.lastY = event.clientY;
     if (state.panMode) {
-      cameraState.target.x -= dx * 0.5;
-      cameraState.target.y += dy * 0.5;
+      const panScale = cameraState.dist / Math.max(state.width, state.height, 1);
+      cameraState.target.x -= dx * panScale;
+      cameraState.target.y += dy * panScale;
     } else {
       cameraState.theta -= dx * 0.008;
       cameraState.phi += dy * 0.008;
@@ -3597,7 +3790,9 @@ function bindViewerMount(state, mount) {
   const onContextMenu = (event) => event.preventDefault();
   const onWheel = (event) => {
     event.preventDefault();
-    cameraState.dist = Math.max(160, Math.min(1800, cameraState.dist + event.deltaY * 0.65));
+    const minDistance = state.minDistance || 80;
+    const maxDistance = state.maxDistance || 4000;
+    cameraState.dist = Math.max(minDistance, Math.min(maxDistance, cameraState.dist * (event.deltaY > 0 ? 1.08 : 0.92)));
     updateViewerCamera(state);
   };
 
@@ -3624,14 +3819,24 @@ function createViewerState() {
   const camera = new THREE.PerspectiveCamera(42, 1, 1, 5000);
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.96;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-  scene.add(new THREE.AmbientLight(0xffffff, 0.42));
-  const key = new THREE.DirectionalLight(0xfff4df, 0.9);
+  scene.add(new THREE.HemisphereLight(0xfffbf3, 0x313949, 0.95));
+  const key = new THREE.DirectionalLight(0xffffff, 1.65);
   key.position.set(300, 420, 260);
+  key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048);
   scene.add(key);
-  const fill = new THREE.DirectionalLight(0xdcecff, 0.35);
+  const fill = new THREE.DirectionalLight(0x9fc5ff, 0.5);
   fill.position.set(-260, 180, -260);
   scene.add(fill);
+  const rim = new THREE.DirectionalLight(0xffc783, 0.35);
+  rim.position.set(180, 120, -320);
+  scene.add(rim);
 
   const state = {
     scene,
@@ -3640,6 +3845,7 @@ function createViewerState() {
     mount: null,
     unbindMount: null,
     group: null,
+    environment: null,
     disposables: [],
     width: 0,
     height: 0,
@@ -3647,6 +3853,11 @@ function createViewerState() {
     panMode: false,
     lastX: 0,
     lastY: 0,
+    keyLight: key,
+    boundsRadius: 1,
+    minDistance: 80,
+    maxDistance: 4000,
+    hasFit: false,
   };
   frameId = requestAnimationFrame(() => animateViewer(state));
   return state;
@@ -3689,69 +3900,6 @@ function meshBoundsSummary(vertices) {
     max: [round(maxX), round(maxY), round(maxZ)],
     size: [round(maxX - minX), round(maxY - minY), round(maxZ - minZ)],
   };
-}
-
-function smoothGeometryNormalsByPosition(geo) {
-  const position = geo.getAttribute('position');
-  if (!position || position.count < 3) {
-    geo.computeVertexNormals();
-    return;
-  }
-  const normals = new Float32Array(position.count * 3);
-  const accum = new Map();
-  const keyFor = (idx) => {
-    const x = Math.round(position.getX(idx) * 1000);
-    const y = Math.round(position.getY(idx) * 1000);
-    const z = Math.round(position.getZ(idx) * 1000);
-    return `${x},${y},${z}`;
-  };
-  const addNormal = (idx, nx, ny, nz) => {
-    const key = keyFor(idx);
-    const prev = accum.get(key);
-    if (prev) {
-      prev[0] += nx;
-      prev[1] += ny;
-      prev[2] += nz;
-    } else {
-      accum.set(key, [nx, ny, nz]);
-    }
-  };
-  for (let i = 0; i + 2 < position.count; i += 3) {
-    const ax = position.getX(i);
-    const ay = position.getY(i);
-    const az = position.getZ(i);
-    const bx = position.getX(i + 1);
-    const by = position.getY(i + 1);
-    const bz = position.getZ(i + 1);
-    const cx = position.getX(i + 2);
-    const cy = position.getY(i + 2);
-    const cz = position.getZ(i + 2);
-    const abx = bx - ax;
-    const aby = by - ay;
-    const abz = bz - az;
-    const acx = cx - ax;
-    const acy = cy - ay;
-    const acz = cz - az;
-    let nx = aby * acz - abz * acy;
-    let ny = abz * acx - abx * acz;
-    let nz = abx * acy - aby * acx;
-    const len = Math.hypot(nx, ny, nz);
-    if (!Number.isFinite(len) || len <= 0) continue;
-    nx /= len;
-    ny /= len;
-    nz /= len;
-    addNormal(i, nx, ny, nz);
-    addNormal(i + 1, nx, ny, nz);
-    addNormal(i + 2, nx, ny, nz);
-  }
-  for (let i = 0; i < position.count; i += 1) {
-    const normal = accum.get(keyFor(i)) || [0, 0, 1];
-    const len = Math.hypot(normal[0], normal[1], normal[2]) || 1;
-    normals[i * 3] = normal[0] / len;
-    normals[i * 3 + 1] = normal[1] / len;
-    normals[i * 3 + 2] = normal[2] / len;
-  }
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
 }
 
 function renderViewer() {
@@ -3829,32 +3977,34 @@ function renderViewer() {
     const meshKey = String(m.key || '');
     const isFacade = meshKey === 'front' || meshKey === 'back';
     const isDecor = meshKey.startsWith('deco_');
-    if (isDecor) {
-      smoothGeometryNormalsByPosition(geo);
-    } else {
-      geo.computeVertexNormals();
-    }
-    const mat = new THREE.MeshPhongMaterial({
-      color: new THREE.Color(m.color || '#d4a574'),
+    geo.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(isDecor ? '#d15b12' : (m.color || '#d4a574')),
       side: THREE.DoubleSide,
       wireframe: params.mode === 'wireframe',
       transparent: params.mode === 'xray',
       opacity: params.mode === 'xray' ? 0.28 : 1,
       depthWrite: params.mode !== 'xray',
       visible: !edgesOnly,
-      shininess: 22,
-      specular: 0x222222,
+      roughness: isDecor ? 0.42 : 0.58,
+      metalness: 0.02,
+      flatShading: isDecor,
+      emissive: isDecor ? new THREE.Color(0x2a1202) : new THREE.Color(0x000000),
+      emissiveIntensity: isDecor ? 0.06 : 0,
     });
     const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
     group.add(mesh);
     disposables.push(geo, mat);
 
-    if ((isFacade || isDecor) && !edgesOnly) return;
-    const edges = new THREE.EdgesGeometry(geo, 18);
+    if (isFacade && !edgesOnly) return;
+    if (isDecor && geo.getAttribute('position').count > DECO_LIBRARY_EDGE_VERTEX_LIMIT && !edgesOnly) return;
+    const edges = new THREE.EdgesGeometry(geo, isDecor ? 30 : 18);
     const lines = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({
       color: edgesOnly ? 0xd4a574 : edgeColor,
-      transparent: params.mode === 'xray',
-      opacity: params.mode === 'xray' ? 0.62 : 1,
+      transparent: params.mode === 'xray' || isDecor,
+      opacity: params.mode === 'xray' ? 0.62 : (isDecor ? 0.34 : 1),
     }));
     group.add(lines);
     disposables.push(edges, lines.material);
@@ -3863,7 +4013,54 @@ function renderViewer() {
 
   const box = new THREE.Box3().setFromObject(group);
   const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
   group.position.sub(center);
+  const radius = Math.max(size.length() / 2, 1);
+  const environment = new THREE.Group();
+  viewerState.scene.add(environment);
+  viewerState.environment = environment;
+  const gridSize = Math.max(radius * 3.1, 100);
+  const groundY = -(size.y / 2) - Math.max(radius * 0.025, 0.5);
+  const gridMajor = new THREE.Color(theme === 'dark' ? 0x677184 : 0x9b8b77);
+  const gridMinor = new THREE.Color(theme === 'dark' ? 0x343b48 : 0xd8cec0);
+  const grid = new THREE.GridHelper(gridSize, 20, gridMajor, gridMinor);
+  grid.position.y = groundY;
+  grid.material.transparent = true;
+  grid.material.opacity = theme === 'dark' ? 0.28 : 0.34;
+  environment.add(grid);
+  disposables.push(grid.geometry, grid.material);
+  const shadowGeometry = new THREE.PlaneGeometry(gridSize, gridSize);
+  const shadowMaterial = new THREE.ShadowMaterial({ color: 0x10141b, opacity: theme === 'dark' ? 0.34 : 0.18 });
+  const shadowPlane = new THREE.Mesh(shadowGeometry, shadowMaterial);
+  shadowPlane.rotation.x = -Math.PI / 2;
+  shadowPlane.position.y = groundY - 0.01;
+  shadowPlane.receiveShadow = true;
+  environment.add(shadowPlane);
+  disposables.push(shadowGeometry, shadowMaterial);
+
+  const key = viewerState.keyLight;
+  key.position.set(radius * 2.1, radius * 3.2, radius * 2.4);
+  const shadowExtent = radius * 1.8;
+  key.shadow.camera.left = -shadowExtent;
+  key.shadow.camera.right = shadowExtent;
+  key.shadow.camera.top = shadowExtent;
+  key.shadow.camera.bottom = -shadowExtent;
+  key.shadow.camera.near = Math.max(radius * 0.05, 0.1);
+  key.shadow.camera.far = radius * 10;
+  key.shadow.camera.updateProjectionMatrix();
+
+  if (fitViewerOnNextRender || !viewerState.hasFit) {
+    fitMainViewerToBounds(viewerState, box);
+    fitViewerOnNextRender = false;
+  } else {
+    viewerState.boundsRadius = radius;
+    viewerState.minDistance = radius * 0.7;
+    viewerState.maxDistance = radius * 14;
+    cameraState.dist = Math.min(viewerState.maxDistance, Math.max(viewerState.minDistance, cameraState.dist));
+    viewerState.camera.near = Math.max(cameraState.dist / 1000, 0.05);
+    viewerState.camera.far = cameraState.dist + (radius * 24);
+    viewerState.camera.updateProjectionMatrix();
+  }
   updateViewerCamera(viewerState);
   viewerState.renderer.render(viewerState.scene, viewerState.camera);
 }
@@ -3923,6 +4120,7 @@ function render() {
   const uiState = captureUiState();
   setDocumentLanguage();
   ensureDecos();
+  disposeDecoUploadPreview(false);
   root.innerHTML = render_app_html(JSON.stringify(params));
   applyTheme();
   enhanceAppIcons(root);
@@ -4444,6 +4642,7 @@ function render() {
 
 window.addEventListener('pagehide', () => {
   saveMeshReportToBrowser();
+  disposeDecoUploadPreview(true);
   disposeViewerState();
 });
 

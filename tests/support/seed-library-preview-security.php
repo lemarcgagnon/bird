@@ -36,11 +36,32 @@ $storedFilename = 'library_security_fixture.stl';
 $originalFilename = 'paid-preview-fixture.stl';
 $stl = <<<'STL'
 solid paid_preview_fixture
-  facet normal 0 0 1
+  facet normal 0 0 -1
+    outer loop
+      vertex 0 0 0
+      vertex 0 20 0
+      vertex 20 0 0
+    endloop
+  endfacet
+  facet normal 0 -1 1
     outer loop
       vertex 0 0 0
       vertex 20 0 0
+      vertex 8 8 18
+    endloop
+  endfacet
+  facet normal 1 1 1
+    outer loop
+      vertex 20 0 0
       vertex 0 20 0
+      vertex 8 8 18
+    endloop
+  endfacet
+  facet normal -1 0 1
+    outer loop
+      vertex 0 20 0
+      vertex 0 0 0
+      vertex 8 8 18
     endloop
   endfacet
 endsolid paid_preview_fixture

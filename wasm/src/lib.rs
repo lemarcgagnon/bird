@@ -8155,6 +8155,15 @@ pub fn render_app_html(input: &str) -> String {
           <span>{upload_body}</span>
         </span>
       </label>
+      <div class="deco-preview {preview_state}" data-deco-preview aria-live="polite"><span>{preview_empty}</span></div>
+      <div class="deco-file-summary">
+        <span data-deco-file-name></span>
+        <small data-deco-file-meta></small>
+      </div>
+      <div class="deco-file-row">
+        <button class="tool-button" data-deco-reload type="button">{replace_label}</button>
+        <button class="tool-button deco-clear" data-deco-clear type="button">{clear_label}</button>
+      </div>
       <section class="deco-library-panel" data-deco-library-panel aria-labelledby="deco-library-title">
         <div class="deco-library-head">
           <div>
@@ -8169,15 +8178,6 @@ pub fn render_app_html(input: &str) -> String {
         <p class="deco-status" data-deco-library-status>{library_loading}</p>
         <div class="deco-library-list" data-deco-library-list></div>
       </section>
-      <div class="deco-preview {preview_state}" data-deco-preview aria-live="polite"><span>{preview_empty}</span></div>
-      <div class="deco-file-summary">
-        <span data-deco-file-name></span>
-        <small data-deco-file-meta></small>
-      </div>
-      <div class="deco-file-row">
-        <button class="tool-button" data-deco-reload type="button">{replace_label}</button>
-        <button class="tool-button deco-clear" data-deco-clear type="button">{clear_label}</button>
-      </div>
       <label class="check deco-enable"><input data-deco-bool="enabled" type="checkbox" {enabled}>{enable_label}</label>
       {shape_controls}
     </div>"#,
@@ -8885,6 +8885,10 @@ mod tests {
         assert!(html.contains("data-deco-library-panel"));
         assert!(html.contains("data-deco-library-list"));
         assert!(html.contains("data-deco-preview"));
+        assert!(
+            html.find("data-deco-preview").unwrap() < html.find("data-deco-library-panel").unwrap(),
+            "the imported file preview must remain adjacent to the upload control"
+        );
         assert!(html.contains(".svg,image/*"));
         assert!(html.contains(".stl"));
         assert!(!html.contains("data-deco-choice=\"mode\""));

@@ -27,8 +27,9 @@ fichiers lourds.
   sessions cookie et changements d'identité vérifiés.
 - `/api/exports/quote|authorize|consume` : contrat de facturation des fichiers
   générés localement.
-- `/api/library/thumbnail|authorize|download` : prévisualisation PNG et
-  téléchargement privé atomiquement débité.
+- `/api/library/thumbnail|authorize|download` : miniature ou vue PNG STL
+  allowlistée (`iso`, `front`, `top`, `side`) et téléchargement privé
+  atomiquement débité.
 - `/api/health` : état environnement/base et `schema_release` attendu.
 - [`bin/migrate.php`](bin/migrate.php) et
   [`bin/run-retention-cleanup.php`](bin/run-retention-cleanup.php) : commandes
@@ -69,6 +70,9 @@ fichiers lourds.
 - Les recharges sont indépendantes des abonnements; Atelier et Pro accordent la
   quantité admin après chaque facture payée unique afin d'éviter les doubles
   crédits de webhooks chevauchants.
+- Les aperçus STL publics sont des PNG multi-angles rendus et mis en cache côté
+  serveur afin d'améliorer la lecture de la forme sans exposer l'original ou
+  des coordonnées de maillage réutilisables.
 - La production vérifie un marqueur de schéma au démarrage de requête afin de
   refuser une release non migrée sans exécuter du DDL en trafic.
 - Les pages publiques ne révèlent pas `NICHOIR_ADMIN_PATH` afin de garder le

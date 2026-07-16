@@ -1223,6 +1223,14 @@ input[type="range"] {
     min-height: 260px;
   }
 
+  .deco-library-image-stage {
+    min-height: 260px;
+  }
+
+  .deco-library-image-toolbar .tool-button {
+    min-width: calc(50% - 5px);
+  }
+
   .deco-library-preview-actions {
     grid-template-columns: 1fr;
   }
@@ -1448,12 +1456,40 @@ input[type="range"] {
   height: 100% !important;
 }
 
+.deco-library-image-viewer {
+  width: 100%;
+  min-height: inherit;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.deco-library-image-toolbar {
+  justify-content: center;
+}
+
+.deco-library-image-toolbar .tool-button {
+  min-height: 40px;
+  min-width: 76px;
+}
+
+.deco-library-image-stage {
+  min-height: 320px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #eef1f4;
+}
+
 .deco-library-preview-image {
   display: block;
   width: 100%;
   height: 100%;
   min-height: inherit;
   object-fit: contain;
+}
+
+.deco-library-preview-image.is-loading {
+  opacity: 0.42;
 }
 
 .deco-library-stl-error {
@@ -1649,6 +1685,7 @@ input[type="range"] {
 }
 
 .deco-preview {
+  position: relative;
   min-height: 118px;
   display: grid;
   place-items: center;
@@ -1663,6 +1700,55 @@ input[type="range"] {
   background-position: 0 0, 0 8px, 8px -8px, -8px 0;
   background-size: 16px 16px;
   overflow: hidden;
+}
+
+.deco-preview.is-stl {
+  min-height: 190px;
+  display: block;
+  background: var(--viewer-bg);
+  cursor: grab;
+  touch-action: none;
+}
+
+.deco-preview.is-stl:active {
+  cursor: grabbing;
+}
+
+.deco-preview.is-stl canvas {
+  display: block;
+  width: 100% !important;
+  height: 190px !important;
+}
+
+.deco-preview-badge,
+.deco-preview-hint {
+  position: absolute;
+  z-index: 1;
+  left: 8px;
+  border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  color: var(--text);
+  pointer-events: none;
+  backdrop-filter: blur(5px);
+}
+
+.deco-preview-badge {
+  top: 8px;
+  padding: 4px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  line-height: 1;
+}
+
+.deco-preview-hint {
+  right: 8px;
+  bottom: 8px;
+  padding: 4px 7px;
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.2;
+  text-align: center;
 }
 
 .deco-preview img {

@@ -51,7 +51,7 @@ function page_response(string $title, string $body, string $active = '', int $st
     echo '<link rel="alternate" hreflang="en" href="' . h(page_path_with_lang($path, 'en')) . '">';
     echo '<link rel="alternate" hreflang="x-default" href="' . h(page_path_with_lang($path, 'fr')) . '">';
     echo '<link rel="icon" href="/favicon.svg" type="image/svg+xml">';
-    echo '<link rel="stylesheet" href="/site.css?v=20260623-landing-redesign">';
+    echo '<link rel="stylesheet" href="/site.css?v=20260716-stl-preview-quality-v2">';
     if (!$isAdmin) {
         echo '<link rel="stylesheet" href="/landing-home.css?v=20260623-public-look-v1">';
     }

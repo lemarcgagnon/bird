@@ -47,6 +47,11 @@ fichier localement avec Rust/WASM, puis consomme l'autorisation. PHP reste
 l'autorité pour l'identité, les crédits, les prix, les entitlements et les
 téléchargements de bibliothèque; il ne reçoit pas la géométrie lourde.
 
+Les STL importés par l'utilisateur sont validés puis visualisés en WebGL
+entièrement dans le navigateur. Pour la bibliothèque publique, PHP produit et
+met en cache quatre vues PNG (`iso`, `front`, `top`, `side`); ni l'original
+payant ni une géométrie échantillonnée ne traverse l'API de prévisualisation.
+
 Les comptes utilisent un cookie HttpOnly SameSite, des mots de passe hachés et
 des sessions stockées par le backend local. SMTP sert à livrer les codes de
 vérification, mais aucun fournisseur d'identité externe n'est requis.
@@ -79,7 +84,8 @@ Toutes les commandes partent de la racine sauf indication contraire.
 - PHP décide des coûts, soldes, autorisations, entitlements et débits; le
   navigateur et WASM n'inventent jamais une politique commerciale.
 - Une miniature publique de bibliothèque ne doit jamais exposer le STL original
-  ou une géométrie échantillonnée.
+  ou une géométrie échantillonnée; les vues publiques restent des PNG rendus
+  côté serveur.
 - Les téléchargements facturables conservent le flux
   `quote → authorize → generate → consume`, y compris le coût zéro admin.
 - Les secrets, bases, fichiers clients, dumps, docs et outils de développement

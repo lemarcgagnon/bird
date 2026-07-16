@@ -1,148 +1,200 @@
 # Nichoir
 
 Application web bilingue pour concevoir un nichoir paramétrable, le visualiser
-en 3D et produire des fichiers de fabrication, avec comptes, crédits,
-abonnements, bibliothèque privée et administration.
+en 3D et produire localement des fichiers de fabrication. Le produit actif
+inclut aussi les comptes, crédits, abonnements Stripe, téléchargements de
+bibliothèque, support et administration.
+
+Le runtime actuellement utilisé est le triplet `app/` + `wasm/` +
+`server-php/`. Les fichiers HTML autonomes à la racine et le serveur FastAPI
+sont conservés comme références ou prototypes; aucune route active ni aucun
+script de packaging ne les consomme.
 
 ## Stack technique
 
-- Backend/runtime : PHP 8.1 minimum; PHP 8.4 dans la CI.
-- Client : JavaScript natif, Three.js r128 vendorié et Rust édition 2024 compilé
-  avec `wasm-bindgen`/`wasm-pack`.
-- Données : SQLite uniquement pour le développement et les tests jetables;
-  MySQL/MariaDB obligatoire en production.
-- Déploiement : artefact précompilé `public_html/` + `nichoir_private/` pour
-  Namecheap/cPanel.
-- Validation : scripts Bash/PHP, tests Rust, Chromium headless et MySQL 8.4 en
-  CI.
+- Backend actif : PHP 8.1 minimum; PHP 8.4 dans la définition CI.
+- Client : JavaScript natif, Three.js r128 vendorié et Rust édition 2024
+  compilé avec `wasm-bindgen`/`wasm-pack`.
+- Données : SQLite pour les environnements locaux et tests jetables;
+  MySQL/MariaDB et marqueur de schéma exigés par le runtime de production.
+- Déploiement : artefact précompilé séparé en `public_html/` et
+  `nichoir_private/` pour Apache/cPanel.
+- Validation : Bash, PHP, Node, Cargo, Chromium headless et un job MySQL 8.4.
+- Dépendances : aucun `composer.json` ni `package.json` racine n'est versionné;
+  le seul manifest applicatif actif est [`wasm/Cargo.toml`](wasm/Cargo.toml).
 
 ## Carte des dossiers
 
-- [`app/`](app/) : shell navigateur, orchestration JavaScript, viewer Three.js,
-  styles et limites de fichiers côté client.
-- [`wasm/`](wasm/) : géométrie, calculs, HTML dense de l'atelier et génération
-  locale des STL/ZIP/SVG.
-- [`server-php/`](server-php/) : site public, comptes, crédits, Stripe, support,
-  bibliothèque, administration et API JSON.
-- [`tests/`](tests/) : contrats PHP isolés et fixtures pour sécurité, identité,
-  crédits, rétention, schéma et packaging.
-- [`scripts/`](scripts/) : porte d'entrée des validations, packaging,
-  sauvegarde/restauration et vérification staging.
-- [`deployment/namecheap/`](deployment/namecheap/) : frontière publique/privée
-  du déploiement cPanel.
-- [`installation/`](installation/) : installateur temporaire hors artefact de
-  production.
-- [`docs/`](docs/) : architecture, plan de lancement, opérations et plans de
-  refactoring.
-- [`server/`](server/) : prototype FastAPI historique, non consommé par le
-  produit actif.
+Cette carte fonctionnelle est tirée de l'arbre suivi par Git puis recoupée avec
+les entrypoints, imports, manifests, routes, scripts de test et de packaging.
+Elle montre les fichiers repères sans recopier chaque fichier d'implémentation;
+les README locaux documentent leurs enfants exhaustivement.
 
-L'ancien `nichoir_v16.html` est une référence monofichier. Le produit actif est
-le triplet `app/` + `wasm/` + `server-php/`.
+```text
+.
+├── .github/
+│   └── workflows/release-gates.yml   # Gates PHP/Rust/JS et schéma/restore MySQL 8.4
+├── app/                              # Client navigateur actif
+│   ├── index.html                    # Shell HTML et politique CSP de l'atelier
+│   ├── bootstrap.js                  # Initialisation précoce de la langue
+│   ├── app.js                        # État UI, API PHP, Three.js, imports et exports
+│   ├── stl-preview-worker.js         # Parsing STL et LOD hors du thread principal
+│   ├── style.css                     # Mise en page responsive de l'atelier
+│   ├── vendor/three.module.min.js    # Three.js r128 local, sans CDN
+│   ├── images/library/.gitkeep       # Emplacement vide; contenus de bibliothèque ignorés
+│   └── README.md                     # Frontières et validations du client
+├── wasm/                             # Moteur Rust compilé pour le navigateur
+│   ├── Cargo.toml / Cargo.lock       # Crate Rust 2024 et versions résolues
+│   ├── src/lib.rs                    # Géométrie, UI bilingue, calculs, STL/ZIP/SVG
+│   └── README.md                     # Bindings, maillages et commandes du module
+├── server-php/                       # Backend et site actifs
+│   ├── public/                       # Document root logique et assets publics
+│   │   ├── index.php                 # Front controller: pages, API et webhook Stripe
+│   │   ├── site.css                  # Styles partagés site/compte/admin
+│   │   ├── landing-home.css          # Styles de la page d'accueil active
+│   │   ├── library-preview.js        # Viewer STL réservé aux opérations admin
+│   │   ├── favicon.svg               # Source du favicon local; la route génère aussi le SVG
+│   │   └── assets/                   # Audio public copié dans l'artefact
+│   ├── src/                          # Auth, crédits, Stripe, mail, admin, bibliothèque
+│   ├── migrations/                   # Migrations SQLite numérotées 001 à 007
+│   ├── bin/                          # CLI packagées: migration et rétention
+│   ├── data/README.md                # Contrat du stockage runtime privé
+│   ├── scripts/                      # Utilitaires locaux non inclus dans la release
+│   └── README.md                     # Carte et invariants du backend
+├── tests/                            # Contrats PHP déterministes et doubles de services
+│   └── support/                      # Faux SMTP, routeurs de test et données isolées
+├── scripts/                          # Tests, build cPanel, release, backup et staging
+│   ├── test-all.sh                   # Orchestrateur local des 12 gates
+│   ├── mesh-smoke.mjs                # Topologie et exports du WASM généré
+│   ├── build-cpanel-artifact.sh      # Copie allowlistée public/privé
+│   ├── release-check.sh              # Tests, artefact et sommes SHA-256
+│   └── README.md                     # Préconditions et commandes canoniques
+├── deployment/namecheap/             # Contrat de déploiement Apache/cPanel
+│   ├── public_html/                  # Wrapper PHP et .htaccess du webroot final
+│   ├── config/production.example.php # Forme de la config privée, sans secret
+│   ├── logrotate.nichoir.example     # Exemple de rotation des logs privés
+│   └── README.md                     # Disposition exacte de l'artefact
+├── installation/                     # Installateur web temporaire, hors artefact
+│   ├── index.php                     # Vérifications et initialisation contrôlée
+│   └── README.md                     # Usage puis suppression obligatoire
+├── docs/                             # Architecture, lancement, sécurité et opérations
+│   ├── architecture.mmd              # Diagramme des flux actifs
+│   ├── launch-readiness-plan.md      # Source de vérité de l'état de lancement
+│   ├── release-operations.md         # Déploiement, rollback et incidents
+│   └── README.md                     # Index et ownership documentaire
+├── server/                           # Prototype FastAPI historique, inactif
+│   ├── requirements.txt              # Dépendances Python du prototype seulement
+│   └── app/                          # Anciennes routes/modèles/services FastAPI
+├── nichoir_v16.html                  # Ancienne application monofichier de référence
+├── nichoir_homepage_repackaged(2).html # Maquette statique avec liens localhost
+├── nichoir_left_menu_redesign_mockup.html # Maquette UX du menu gauche
+├── .htaccess                         # Routage Apache du checkout, distinct du paquet cPanel
+├── .gitignore                        # Exclusions secrets, données et sorties générées
+└── README.md                         # Carte d'entrée du dépôt
+```
+
+### Emplacements locaux ou générés, non versionnés
+
+- `wasm/pkg/` : sortie de `wasm-pack`; son propre `.gitignore` exclut tout son
+  contenu, mais le client, les tests géométriques et le packaging exigent les
+  fichiers générés `wasm.js` et `wasm_bg.wasm`.
+- Données/config privées : `config/production.php`, l'emplacement optionnel
+  `deployment/namecheap/config/production.php` et `server-php/data/*` sont
+  exclus; seuls l'exemple de config et le README de données sont suivis.
+- Sorties/outils locaux : `build/`, `node_modules/`, `.agents/` et `.codex/`;
+  aucun ne fait partie du produit livré.
 
 ## Architecture active
 
-Le navigateur demande à PHP un devis et une autorisation courte, génère le
-fichier localement avec Rust/WASM, puis consomme l'autorisation. PHP reste
-l'autorité pour l'identité, les crédits, les prix, les entitlements et les
-téléchargements de bibliothèque; il ne reçoit pas la géométrie lourde.
+Le navigateur charge [`app/app.js`](app/app.js), Three.js local et le WASM
+produit depuis [`wasm/src/lib.rs`](wasm/src/lib.rs). Rust possède la géométrie,
+les calculs, le HTML dense de l'atelier et les exports; JavaScript possède
+l'orchestration navigateur, la scène 3D et les appels API.
 
-Les STL importés par l'utilisateur restent entièrement dans le navigateur. Un
-Web Worker analyse les fichiers lourds et produit un LOD surfacique borné pour WebGL,
-tandis que les octets complets sont conservés pour la validation et l'export
-WASM; un LOD plus léger est utilisé pendant les interactions. Pour la
-bibliothèque publique, PHP produit et met en cache quatre vues
-PNG (`iso`, `front`, `top`, `side`); ni l'original payant ni une géométrie
-échantillonnée ne traverse l'API de prévisualisation.
+Pour un téléchargement facturable, le client demande à PHP un devis et une
+autorisation courte, génère le fichier localement, puis consomme
+l'autorisation. PHP reste l'autorité sur l'identité, les soldes, les coûts et
+les entitlements; la géométrie lourde n'est pas envoyée au backend.
 
-Les comptes utilisent un cookie HttpOnly SameSite, des mots de passe hachés et
-des sessions stockées par le backend local. SMTP livre les codes de
-vérification et les liens de récupération à usage unique; une réinitialisation
-réussie révoque toutes les sessions client. Aucun fournisseur d'identité
-externe n'est requis.
+Les STL importés restent dans le navigateur : le Web Worker calcule les LOD du
+viewer et l'application conserve les octets complets pour l'export WASM. Les
+visiteurs de la bibliothèque reçoivent des PNG; l'original exige une route autorisée.
+L'auth locale utilise mots de passe hachés, sessions backend, cookie
+HttpOnly/SameSite et SMTP pour l'activation/récupération à usage unique.
 
 ## Commandes essentielles
 
-Toutes les commandes partent de la racine sauf indication contraire.
+Préparer PHP/PDO, Node, Rust/Cargo, `wasm-pack`, Chromium et, selon le test, les
+outils MySQL. Le dépôt ne fournit pas d'installateur local pour cet outillage.
+Construire le WASM, puis lancer les deux serveurs dans des terminaux distincts :
 
-- Installation des dépendances : non automatisée; PHP, Node, Rust,
-  `wasm-pack`, Chromium et les extensions PDO requises doivent être présents.
-- Serveur PHP local :
-  `php -d upload_max_filesize=25M -d post_max_size=64M -S 127.0.0.1:8021 -t server-php/public server-php/public/index.php`.
-- Serveur statique local : `php -S 127.0.0.1:8016 -t .`.
-- Build WASM : `(cd wasm && wasm-pack build --target web)`.
-- Tests complets : `NICHOIR_REQUIRE_BROWSER=1 scripts/test-all.sh`.
-- Sécurité identité/récupération : `scripts/test-auth-security.sh`.
-- Test géométrique ciblé : `node scripts/mesh-smoke.mjs` après un build WASM.
-- Lint : inclus dans `scripts/test-all.sh`; contrôles ciblés avec `php -l` et
-  `node --check`.
-- Migration explicite : `php server-php/bin/migrate.php` avec la configuration
-  de base de données voulue.
-- Artefact cPanel :
-  `scripts/build-cpanel-artifact.sh /tmp/nichoir-cpanel-artifact`.
-- Candidat de release :
-  `scripts/release-check.sh /tmp/nichoir-release-candidate`.
+```bash
+cd wasm
+wasm-pack build --target web
+cd ..
+php -d upload_max_filesize=25M -d post_max_size=64M \
+  -S 127.0.0.1:8021 -t server-php/public server-php/public/index.php
+php -S 127.0.0.1:8016 -t .
+```
+
+Ouvrir `http://127.0.0.1:8016/app/index.html?lang=fr&php_base=http%3A%2F%2F127.0.0.1%3A8021`.
+
+```bash
+NICHOIR_REQUIRE_BROWSER=1 scripts/test-all.sh
+scripts/test-auth-security.sh
+node scripts/mesh-smoke.mjs
+scripts/build-cpanel-artifact.sh /tmp/nichoir-cpanel-artifact
+scripts/release-check.sh /tmp/nichoir-release-candidate
+```
+
+Le gate complet, le smoke WASM, le builder et la release consomment `wasm/pkg/`
+sans lancer `wasm-pack`. Le workflow GitHub appelle aussi le gate sans étape de
+build WASM : sur un checkout propre, ce prérequis doit être satisfait.
+L'artefact est copié par allowlist entre `public_html/` et `nichoir_private/` et
+refuse docs, tests, Rust, installateur, secrets et données runtime.
 
 ## Conventions non négociables
 
-- La production exige `NICHOIR_ENV=production`, MySQL/MariaDB et un marqueur de
-  schéma courant; aucune requête HTTP de production ne doit exécuter du DDL.
-- PHP décide des coûts, soldes, autorisations, entitlements et débits; le
-  navigateur et WASM n'inventent jamais une politique commerciale.
-- Une miniature publique de bibliothèque ne doit jamais exposer le STL original
-  ou une géométrie échantillonnée; les vues publiques restent des PNG rendus
-  côté serveur.
-- Les téléchargements facturables conservent le flux
-  `quote → authorize → generate → consume`, y compris le coût zéro admin.
-- Les secrets, bases, fichiers clients, dumps, docs et outils de développement
-  restent hors de `public_html` et de l'artefact public.
-- Three.js reste local et épinglé; ne pas réintroduire un CDN sans décision de
-  dépendance et validation CSP.
-- Les migrations appliquées ne sont pas réécrites; toute évolution de schéma
-  reçoit une nouvelle migration et un nouveau marqueur de release.
-- Un lien de récupération reste haché en base, expire, ne fonctionne qu'une
-  fois et ne doit jamais apparaître dans une route, un log ou une preuve.
+- Production : `NICHOIR_ENV=production`, MySQL/MariaDB, schéma courant et aucun
+  DDL pendant une requête HTTP.
+- PHP décide coûts, soldes, entitlements et débits. Les quantités Atelier, Pro
+  et achat indépendant viennent des réglages admin dans `app_settings`.
+- Le flux reste `quote → authorize → generate → consume`, coût zéro admin
+  compris; une miniature publique n'expose jamais le STL original/échantillonné.
+- Three.js reste local; une migration appliquée n'est jamais réécrite.
+- Un jeton de récupération est haché, expirant, à usage unique et absent des
+  routes, logs et preuves.
 
 ## Reprendre le travail
 
-1. Aucun `AGENTS.md` racine n'est configuré; lire ce README explicitement.
-2. Lire le README du module concerné avant son code détaillé.
-3. Vérifier [`docs/architecture.mmd`](docs/architecture.mmd) pour les flux et
+1. Aucun `AGENTS.md` racine n'est versionné; commencer par ce README.
+2. Lire le README de la section concernée avant son code détaillé.
+3. Consulter [`docs/architecture.mmd`](docs/architecture.mmd) pour les flux et
    [`docs/launch-readiness-plan.md`](docs/launch-readiness-plan.md) pour l'état
-   de lancement, sans recopier cet état dans les README.
-4. Exécuter le test ciblé du module, puis `scripts/test-all.sh` après un
-   changement transversal.
+   de lancement; cet état n'est volontairement pas dupliqué ici.
+4. Exécuter le test ciblé, puis le gate complet après un changement transversal.
 
 ## Documentation par section
 
-- [`app/README.md`](app/README.md) : propriété JavaScript/Three.js et contrat
-  avec le shell Rust.
-- [`wasm/README.md`](wasm/README.md) : bindings WASM, géométrie et invariants de
-  maillage.
-- [`server-php/README.md`](server-php/README.md) : frontières backend, routes et
-  données.
-- [`tests/README.md`](tests/README.md) : stratégie d'isolation et fixtures.
-- [`scripts/README.md`](scripts/README.md) : commandes de validation et
-  opérations.
-- [`deployment/namecheap/README.md`](deployment/namecheap/README.md) : contenu
-  exact de l'artefact et ordre de déploiement.
-- [`docs/README.md`](docs/README.md) : index documentaire et ownership des
-  sources de vérité.
-- [`installation/README.md`](installation/README.md) : usage limité de
-  l'installateur.
+- Modules actifs : [`app/README.md`](app/README.md),
+  [`wasm/README.md`](wasm/README.md) et [`server-php/README.md`](server-php/README.md).
+- Qualité/release : [`tests/README.md`](tests/README.md),
+  [`scripts/README.md`](scripts/README.md) et
+  [`deployment/namecheap/README.md`](deployment/namecheap/README.md).
+- Index et frontières secondaires : [`docs/README.md`](docs/README.md),
+  [`installation/README.md`](installation/README.md) et
+  [`server/README.md`](server/README.md).
 
 ## Sources de vérité
 
-- Architecture et ownership : code actif et
-  [`docs/architecture.mmd`](docs/architecture.mmd).
-- Produits/coûts/entitlements :
-  [`server-php/src/credits.php`](server-php/src/credits.php).
-- Schéma : [`server-php/migrations/`](server-php/migrations/) et
-  [`server-php/src/db.php`](server-php/src/db.php).
-- Release/packaging : [`scripts/test-all.sh`](scripts/test-all.sh),
-  [`scripts/build-cpanel-artifact.sh`](scripts/build-cpanel-artifact.sh) et
-  [`deployment/namecheap/README.md`](deployment/namecheap/README.md).
-- État de lancement, volontairement séparé :
-  [`docs/launch-readiness-plan.md`](docs/launch-readiness-plan.md).
-- Audit récupération de mot de passe :
-  [`docs/password-recovery-security-audit.md`](docs/password-recovery-security-audit.md).
+- Entrypoints : [`server-php/public/index.php`](server-php/public/index.php),
+  [`app/app.js`](app/app.js), [`wasm/src/lib.rs`](wasm/src/lib.rs).
+- Exports : [`server-php/src/credits.php`](server-php/src/credits.php); quantités
+  d'offres : [`server-php/src/stripe.php`](server-php/src/stripe.php) + `app_settings`.
+- Schéma : [`server-php/migrations/`](server-php/migrations/) et miroir MySQL
+  dans [`server-php/src/db.php`](server-php/src/db.php).
+- Release : [`scripts/test-all.sh`](scripts/test-all.sh),
+  [`scripts/build-cpanel-artifact.sh`](scripts/build-cpanel-artifact.sh),
+  [`docs/release-operations.md`](docs/release-operations.md).
+- Lancement : [`docs/launch-readiness-plan.md`](docs/launch-readiness-plan.md);
+  récupération : [`docs/password-recovery-security-audit.md`](docs/password-recovery-security-audit.md).

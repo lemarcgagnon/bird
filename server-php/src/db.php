@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-const NICHOIR_SCHEMA_RELEASE = 'release:2026-07-15.2';
+const NICHOIR_SCHEMA_RELEASE = 'release:2026-07-16.1';
 
 function db_path(): string
 {
@@ -539,6 +539,19 @@ function ensure_runtime_schema(PDO $pdo): void
         )"
     );
     $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS password_reset_tokens (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            token_hash TEXT NOT NULL UNIQUE,
+            expires_at TEXT NOT NULL,
+            used_at TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        )"
+    );
+    $pdo->exec('CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_user_id ON password_reset_tokens(user_id)');
+    $pdo->exec('CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_expires_at ON password_reset_tokens(expires_at)');
+    $pdo->exec(
         "CREATE TABLE IF NOT EXISTS app_logs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -858,6 +871,18 @@ function ensure_mysql_schema(PDO $pdo): void
         reset_at DATETIME NOT NULL,
         updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         UNIQUE KEY auth_rate_limits_scope_key (scope, key_hash)
+    )' . $tableOptions);
+    $pdo->exec('CREATE TABLE IF NOT EXISTS password_reset_tokens (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        user_id INT UNSIGNED NOT NULL,
+        token_hash CHAR(64) NOT NULL,
+        expires_at DATETIME NOT NULL,
+        used_at DATETIME NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uniq_password_reset_tokens_token_hash (token_hash),
+        INDEX idx_password_reset_tokens_user_id (user_id),
+        INDEX idx_password_reset_tokens_expires_at (expires_at),
+        CONSTRAINT fk_password_reset_tokens_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     )' . $tableOptions);
     $pdo->exec('CREATE TABLE IF NOT EXISTS app_logs (
         id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,

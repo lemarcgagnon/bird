@@ -23,6 +23,7 @@ schema_require_current($pdo);
 foreach ([
     ['users', 'pending_email'],
     ['sessions', 'last_seen_at'],
+    ['password_reset_tokens', 'token_hash'],
     ['stripe_credit_grants', 'stripe_object_id'],
     ['library_items', 'filename'],
     ['legal_consents', 'policy_version'],

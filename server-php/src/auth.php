@@ -17,6 +17,9 @@ const PENDING_ACCOUNT_CLEANUP_GRACE = '-48 hours';
 const AUTH_RATE_LIMIT_CLEANUP_GRACE = '-2 days';
 const AUTH_EMAIL_DAILY_IP_LIMIT = 40;
 const AUTH_EMAIL_DAILY_EMAIL_LIMIT = 5;
+const PASSWORD_RESET_TTL = '+30 minutes';
+const PASSWORD_RESET_CLEANUP_GRACE = '-2 days';
+const PASSWORD_RESET_RESPONSE_MIN_SECONDS = 0.75;
 
 const AUTH_RATE_LIMITS = [
     'register' => [
@@ -38,6 +41,15 @@ const AUTH_RATE_LIMITS = [
     'verify_email_change' => [
         'ip' => [20, 900],
         'email' => [8, 900],
+    ],
+    'forgot_password' => [
+        'global' => [120, 3600],
+        'ip' => [8, 3600],
+        'email' => [3, 3600],
+    ],
+    'reset_password' => [
+        'global' => [240, 3600],
+        'ip' => [20, 900],
     ],
 ];
 
@@ -119,6 +131,16 @@ function auth_rate_limit_or_exit(PDO $pdo, string $action, string $email = ''): 
     if (!is_array($rules)) {
         return;
     }
+    if (isset($rules['global'])) {
+        [$globalLimit, $globalWindow] = $rules['global'];
+        if (!auth_rate_limit_hit($pdo, 'auth:' . $action . ':global', 'global', $globalLimit, $globalWindow)) {
+            if (function_exists('app_log')) {
+                app_log($pdo, 'security', 'auth', 'rate_limit_triggered', 'Rate limit global auth atteint', ['action' => $action, 'scope' => 'global'], null, 429);
+            }
+            json_response(['ok' => false, 'error' => 'too_many_requests'], 429);
+            exit;
+        }
+    }
     [$ipLimit, $ipWindow] = $rules['ip'];
     if (!auth_rate_limit_hit($pdo, 'auth:' . $action . ':ip', auth_client_ip(), $ipLimit, $ipWindow)) {
         if (function_exists('app_log')) {
@@ -127,7 +149,7 @@ function auth_rate_limit_or_exit(PDO $pdo, string $action, string $email = ''): 
         json_response(['ok' => false, 'error' => 'too_many_requests'], 429);
         exit;
     }
-    if ($email !== '') {
+    if ($email !== '' && isset($rules['email'])) {
         [$emailLimit, $emailWindow] = $rules['email'];
         if (!auth_rate_limit_hit($pdo, 'auth:' . $action . ':email', $email, $emailLimit, $emailWindow)) {
             if (function_exists('app_log')) {
@@ -176,10 +198,19 @@ function auth_cleanup_security_state(PDO $pdo): void
     $pending->execute([$pendingCutoff]);
     $rate = $pdo->prepare('DELETE FROM auth_rate_limits WHERE reset_at < ?');
     $rate->execute([$rateCutoff]);
-    if (($pending->rowCount() > 0 || $rate->rowCount() > 0) && function_exists('app_log')) {
+    $passwordResets = $pdo->prepare(
+        'DELETE FROM password_reset_tokens
+         WHERE expires_at < ? OR (used_at IS NOT NULL AND used_at < ?)'
+    );
+    $passwordResets->execute([
+        email_verification_timestamp(PASSWORD_RESET_CLEANUP_GRACE),
+        email_verification_timestamp(PASSWORD_RESET_CLEANUP_GRACE),
+    ]);
+    if (($pending->rowCount() > 0 || $rate->rowCount() > 0 || $passwordResets->rowCount() > 0) && function_exists('app_log')) {
         app_log($pdo, 'info', 'cleanup', 'cleanup_completed', 'Nettoyage auth automatique', [
             'pending_accounts_deleted' => $pending->rowCount(),
             'rate_limits_deleted' => $rate->rowCount(),
+            'password_reset_tokens_deleted' => $passwordResets->rowCount(),
         ]);
     }
 }
@@ -274,6 +305,22 @@ function revoke_other_account_sessions(PDO $pdo, int $userId, string $currentTok
 {
     $stmt = $pdo->prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?');
     $stmt->execute([$userId, token_hash($currentToken)]);
+    return $stmt->rowCount();
+}
+
+function revoke_all_account_sessions(PDO $pdo, int $userId): int
+{
+    $stmt = $pdo->prepare('DELETE FROM sessions WHERE user_id = ?');
+    $stmt->execute([$userId]);
+    return $stmt->rowCount();
+}
+
+function invalidate_password_reset_tokens(PDO $pdo, int $userId): int
+{
+    $stmt = $pdo->prepare(
+        'UPDATE password_reset_tokens SET used_at = CURRENT_TIMESTAMP WHERE user_id = ? AND used_at IS NULL'
+    );
+    $stmt->execute([$userId]);
     return $stmt->rowCount();
 }
 

@@ -23,6 +23,11 @@ $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 
 emit_security_headers();
+if ($path === '/account') {
+    header('Referrer-Policy: no-referrer');
+    header('Cache-Control: no-store, max-age=0');
+    header('Pragma: no-cache');
+}
 
 try {
     app_validate_runtime_config();
@@ -314,6 +319,15 @@ function auth_activation_response(string $email, int $status = 202): void
 function auth_activation_failed_response(): void
 {
     json_response(['ok' => false, 'error' => 'activation_failed'], 400);
+}
+
+function password_reset_requested_response(float $startedAt): void
+{
+    $remainingSeconds = PASSWORD_RESET_RESPONSE_MIN_SECONDS - (microtime(true) - $startedAt);
+    if ($remainingSeconds > 0) {
+        usleep((int) ceil($remainingSeconds * 1000000));
+    }
+    json_response(['ok' => true, 'status' => 'password_reset_requested'], 202);
 }
 
 function load_user_ticket(PDO $pdo, int $ticketId, int $userId): ?array
@@ -986,6 +1000,141 @@ if ($method === 'POST' && $path === '/api/auth/resend-activation') {
     exit;
 }
 
+if ($method === 'POST' && $path === '/api/auth/forgot-password') {
+    $passwordResetRequestStartedAt = microtime(true);
+    $data = read_json_body();
+    $email = strtolower(trim((string) ($data['email'] ?? '')));
+    $lang = password_reset_language((string) ($data['lang'] ?? 'fr'));
+    $pdo = db();
+    auth_cleanup_security_state($pdo);
+    auth_rate_limit_or_exit($pdo, 'forgot_password', $email);
+
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 254) {
+        password_reset_requested_response($passwordResetRequestStartedAt);
+        exit;
+    }
+
+    $stmt = $pdo->prepare("SELECT * FROM users WHERE email = ? AND status = 'active' LIMIT 1");
+    $stmt->execute([$email]);
+    $user = $stmt->fetch();
+    if (!is_array($user)) {
+        app_log($pdo, 'security', 'auth', 'password_reset_requested_hidden', 'Demande de reset masquee', ['email_hash' => log_hash_value($email)], null, 202);
+        password_reset_requested_response($passwordResetRequestStartedAt);
+        exit;
+    }
+
+    $token = random_token();
+    try {
+        $pdo->beginTransaction();
+        invalidate_password_reset_tokens($pdo, (int) $user['id']);
+        $pdo->prepare('INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)')
+            ->execute([(int) $user['id'], token_hash($token), sql_utc_datetime(PASSWORD_RESET_TTL)]);
+        send_password_reset_email($pdo, $user, $token, $lang);
+        audit_log($pdo, null, 'anonymous', 'password_reset_requested', 'user', (string) $user['id']);
+        app_log($pdo, 'security', 'auth', 'password_reset_email_sent', 'Lien de reset envoye', ['user_id' => (int) $user['id']], (int) $user['id'], 202);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        app_log($pdo, 'error', 'auth', 'password_reset_email_failed', 'Echec envoi lien de reset', [
+            'user_id' => (int) $user['id'],
+            'error' => $e->getMessage(),
+        ], (int) $user['id'], 202);
+    }
+    password_reset_requested_response($passwordResetRequestStartedAt);
+    exit;
+}
+
+if ($method === 'POST' && $path === '/api/auth/reset-password') {
+    $data = read_json_body();
+    $token = trim((string) ($data['token'] ?? ''));
+    $password = (string) ($data['password'] ?? '');
+    $passwordConfirmation = (string) ($data['password_confirmation'] ?? '');
+    $lang = password_reset_language((string) ($data['lang'] ?? 'fr'));
+    $pdo = db();
+    auth_cleanup_security_state($pdo);
+    auth_rate_limit_or_exit($pdo, 'reset_password');
+
+    if (!preg_match('/^[A-Za-z0-9_-]{43}$/', $token)) {
+        json_response(['ok' => false, 'error' => 'password_reset_invalid'], 400);
+        exit;
+    }
+    if (!auth_rate_limit_hit($pdo, 'auth:reset_password:token', $token, 5, 900)) {
+        app_log($pdo, 'security', 'auth', 'rate_limit_triggered', 'Rate limit token reset atteint', ['scope' => 'token'], null, 429);
+        json_response(['ok' => false, 'error' => 'too_many_requests'], 429);
+        exit;
+    }
+    if (!string_length_between($password, 8, 200)) {
+        json_response(['ok' => false, 'error' => 'weak_password'], 400);
+        exit;
+    }
+    if (!hash_equals($password, $passwordConfirmation)) {
+        json_response(['ok' => false, 'error' => 'password_confirmation_mismatch'], 400);
+        exit;
+    }
+
+    $tokenHash = token_hash($token);
+    $user = null;
+    $revokedSessions = 0;
+    try {
+        $pdo->beginTransaction();
+        $claim = $pdo->prepare(
+            'UPDATE password_reset_tokens
+             SET used_at = CURRENT_TIMESTAMP
+             WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?'
+        );
+        $claim->execute([$tokenHash, sql_utc_datetime()]);
+        if ($claim->rowCount() !== 1) {
+            $pdo->rollBack();
+            app_log($pdo, 'security', 'auth', 'password_reset_rejected', 'Lien de reset invalide ou expire', [], null, 400);
+            json_response(['ok' => false, 'error' => 'password_reset_invalid'], 400);
+            exit;
+        }
+        $stmt = $pdo->prepare(
+            'SELECT users.* FROM password_reset_tokens
+             JOIN users ON users.id = password_reset_tokens.user_id
+             WHERE password_reset_tokens.token_hash = ? LIMIT 1'
+        );
+        $stmt->execute([$tokenHash]);
+        $user = $stmt->fetch();
+        if (!is_array($user) || (string) ($user['status'] ?? '') !== 'active') {
+            throw new RuntimeException('password_reset_user_invalid');
+        }
+        $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?')
+            ->execute([password_hash($password, PASSWORD_DEFAULT), (int) $user['id']]);
+        $revokedSessions = revoke_all_account_sessions($pdo, (int) $user['id']);
+        invalidate_password_reset_tokens($pdo, (int) $user['id']);
+        audit_log($pdo, (int) $user['id'], 'client', 'password_reset_completed', 'user', (string) $user['id'], 'success', '', [
+            'revoked_sessions' => $revokedSessions,
+        ]);
+        app_log($pdo, 'security', 'auth', 'password_reset_completed', 'Mot de passe reinitialise', [
+            'user_id' => (int) $user['id'],
+            'revoked_sessions' => $revokedSessions,
+        ], (int) $user['id']);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        app_log($pdo, 'error', 'auth', 'password_reset_failed', 'Echec reset mot de passe', ['error' => $e->getMessage()], is_array($user) ? (int) $user['id'] : null, 500);
+        json_response(['ok' => false, 'error' => 'password_reset_failed'], 500);
+        exit;
+    }
+
+    clear_account_session_cookie();
+    try {
+        send_password_changed_email($pdo, $user, $lang);
+    } catch (Throwable $e) {
+        app_log($pdo, 'warning', 'auth', 'password_changed_email_failed', 'Confirmation changement mot de passe non envoyee', [
+            'user_id' => (int) $user['id'],
+            'error' => $e->getMessage(),
+        ], (int) $user['id']);
+    }
+    json_response(['ok' => true, 'revoked_sessions' => $revokedSessions]);
+    exit;
+}
+
 if ($method === 'POST' && $path === '/api/auth/login') {
     $data = read_json_body();
     require_fields($data, ['email', 'password']);
@@ -1083,10 +1232,12 @@ if ($method === 'POST' && $path === '/api/profile') {
                 throw new RuntimeException('current_session_missing');
             }
             $revokedSessions = revoke_other_account_sessions($pdo, (int) $user['id'], $currentToken);
+            invalidate_password_reset_tokens($pdo, (int) $user['id']);
             app_log($pdo, 'security', 'auth', 'password_changed', 'Mot de passe modifie', ['user_id' => (int) $user['id']], (int) $user['id']);
             audit_log($pdo, (int) $user['id'], 'client', 'password_changed', 'user', (string) $user['id'], 'success', '', ['revoked_sessions' => $revokedSessions]);
         }
         if ($emailChanged) {
+            invalidate_password_reset_tokens($pdo, (int) $user['id']);
             $pdo->prepare(
                 'UPDATE users
                  SET pending_email = ?, email_verification_code_hash = ?, email_verification_expires_at = ?,
@@ -1148,6 +1299,7 @@ if ($method === 'POST' && $path === '/api/profile/verify-email') {
         exit;
     }
     try {
+        $pdo->beginTransaction();
         $pdo->prepare(
             "UPDATE users
              SET email = pending_email, pending_email = '', email_verified_at = CURRENT_TIMESTAMP,
@@ -1156,13 +1308,27 @@ if ($method === 'POST' && $path === '/api/profile/verify-email') {
                  email_verification_blocked_until = NULL
              WHERE id = ?"
         )->execute([(int) $user['id']]);
+        invalidate_password_reset_tokens($pdo, (int) $user['id']);
         app_log($pdo, 'security', 'auth', 'email_changed', 'Courriel modifie apres verification', ['user_id' => (int) $user['id'], 'email_hash' => log_hash_value($pendingEmail)], (int) $user['id']);
         audit_log($pdo, (int) $user['id'], 'client', 'email_changed', 'user', (string) $user['id'], 'success', 'verified', ['email_hash' => log_hash_value($pendingEmail)]);
+        $pdo->commit();
         $fresh = $pdo->prepare('SELECT * FROM users WHERE id = ?');
         $fresh->execute([(int) $user['id']]);
         json_response(['ok' => true, 'user' => public_user($fresh->fetch())]);
-    } catch (PDOException) {
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         json_response(['ok' => false, 'error' => 'email_exists'], 409);
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        app_log($pdo, 'error', 'auth', 'email_change_failed', 'Changement courriel refuse', [
+            'user_id' => (int) $user['id'],
+            'error' => $e->getMessage(),
+        ], (int) $user['id'], 500);
+        json_response(['ok' => false, 'error' => 'profile_update_failed'], 500);
     }
     exit;
 }

@@ -24,6 +24,9 @@ l'hébergement cible.
   évolution explicite et gate de release.
 - `current_user()` / `require_user()` / `admin_logged_in()` : identité vérifiée
   consommée par les routes protégées.
+- `invalidate_password_reset_tokens()` / `revoke_all_account_sessions()` :
+  invalidation des preuves de récupération et des sessions après changement
+  d'identité.
 - Catalogue de `credits.php` : apps, produits, coûts, formats et entitlements.
 - `page_response()` / `json_response()` : sorties HTML/JSON et headers de
   sécurité.
@@ -72,12 +75,17 @@ l'hébergement cible.
   `script-src 'unsafe-inline'` sans migration JavaScript risquée.
 - Les logs utilisent des identifiants corrélables et des valeurs hachées afin
   de diagnostiquer sans conserver les secrets bruts.
+- Les jetons de récupération utilisent le même générateur cryptographique que
+  les sessions, sont hachés en base et revendiqués atomiquement avant tout
+  changement de mot de passe.
 
 ## Avant de modifier
 
 - Vérifier les consommateurs procéduraux avant de renommer une fonction ou une
   constante globale.
 - Maintenir les branches SQLite et MySQL ensemble.
+- Invalider les liens de récupération lors de tout changement de mot de passe,
+  courriel ou état du compte.
 - Rejouer le test spécialisé du domaine et le gate complet si plusieurs
   modules sont couplés.
 
@@ -86,6 +94,8 @@ l'hébergement cible.
 - Ne jamais dupliquer le catalogue produit hors de `credits.php`.
 - Ne pas affaiblir CSRF, rate limits, expiration, revendication atomique ou
   idempotence pour faire passer un test.
+- Ne jamais logger, persister en clair ou placer dans la query string un jeton
+  de récupération.
 - Ne pas rendre publique une valeur de configuration privée ou un chemin
   d'original.
 - Ne pas transformer `pages.php` en nouveau module monolithique; il reste un

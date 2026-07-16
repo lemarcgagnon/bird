@@ -52,7 +52,8 @@ reproductibles sans toucher une base ou un service réel.
   rapides et déterministes.
 - Garder une suite MySQL distincte afin de vérifier le schéma de production.
 - Utiliser un faux SMTP loopback afin de tester les codes d'identité sans
-  dépendance externe.
+  dépendance externe, y compris le lien de récupération et les confirmations
+  de changement de mot de passe.
 
 ## Avant de modifier
 

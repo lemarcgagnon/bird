@@ -223,7 +223,8 @@ if [ -n "$BROWSER_BIN" ]; then
     'role="tab" aria-selected="true"' \
     'role="tabpanel" aria-labelledby="app-tab-dim"' \
     'aria-pressed="true"' \
-    '<details class="viewer-controls"'; do
+    'data-viewer-controls' \
+    'role="region" aria-labelledby="viewer-controls-title"'; do
     if ! grep -q "$pattern" "$TMP_ROOT/app-dom.html"; then
       echo "Artifact WASM app is missing rendered accessibility contract: $pattern" >&2
       exit 1
@@ -304,5 +305,5 @@ echo "- packaged public assets are present and byte-identical"
 echo "- packaged asset routes and public pages return 200"
 if [ -n "$BROWSER_BIN" ]; then
   echo "- Chromium renders the homepage and initialized WASM viewer at desktop and 320 px"
-  echo "- rendered tab, panel, toggle and collapsible-viewer semantics are present"
+  echo "- rendered tab, panel, toggle and movable viewer palette semantics are present"
 fi

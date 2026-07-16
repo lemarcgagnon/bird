@@ -63,6 +63,9 @@ CI, sans procédure implicite ni manipulation directe des données.
 
 - Utiliser des DB et dossiers `mktemp` pour les tests locaux afin de préserver
   toute donnée persistante.
+- Le contrat d'auth vérifie les réponses génériques, le plancher temporel, le
+  hachage/expiration/usage unique des liens, HTTPS, l'absence de fuite et la
+  révocation des sessions avec un faux SMTP loopback.
 - Exiger un navigateur en CI afin que le packaging soit validé au runtime, pas
   seulement par présence de fichiers.
 - Refuser l'écrasement d'un artefact ou d'une cible restore non vide afin de

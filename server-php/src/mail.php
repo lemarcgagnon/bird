@@ -150,6 +150,51 @@ function smtp_send_email(PDO $pdo, string $to, string $subject, string $body): v
     }
 }
 
+function password_reset_language(string $lang): string
+{
+    return strtolower(trim($lang)) === 'en' ? 'en' : 'fr';
+}
+
+function send_password_reset_email(PDO $pdo, array $user, string $token, string $lang = 'fr'): void
+{
+    $lang = password_reset_language($lang);
+    $name = trim((string) ($user['display_name'] ?? ''));
+    $hello = $lang === 'en'
+        ? ($name !== '' ? 'Hello ' . $name . ',' : 'Hello,')
+        : ($name !== '' ? 'Bonjour ' . $name . ',' : 'Bonjour,');
+    $url = app_absolute_url('/account?lang=' . rawurlencode($lang) . '#reset_token=' . rawurlencode($token));
+    if (app_is_production() && !str_starts_with($url, 'https://')) {
+        throw new RuntimeException('password_reset_https_required');
+    }
+    $subject = $lang === 'en' ? 'Reset your Nichoir password' : 'Réinitialise ton mot de passe Nichoir';
+    $body = $lang === 'en'
+        ? $hello . "\n\nUse this secure link to choose a new password:\n" . $url
+            . "\n\nThis single-use link expires in 30 minutes. If you did not request it, ignore this email."
+        : $hello . "\n\nUtilise ce lien sécurisé pour choisir un nouveau mot de passe :\n" . $url
+            . "\n\nCe lien à usage unique expire dans 30 minutes. Si tu n’as pas fait cette demande, ignore ce courriel.";
+    smtp_send_email($pdo, (string) $user['email'], $subject, $body);
+}
+
+function send_password_changed_email(PDO $pdo, array $user, string $lang = 'fr', bool $changedByAdmin = false): void
+{
+    $lang = password_reset_language($lang);
+    $name = trim((string) ($user['display_name'] ?? ''));
+    $hello = $lang === 'en'
+        ? ($name !== '' ? 'Hello ' . $name . ',' : 'Hello,')
+        : ($name !== '' ? 'Bonjour ' . $name . ',' : 'Bonjour,');
+    $subject = $lang === 'en' ? 'Your Nichoir password was changed' : 'Ton mot de passe Nichoir a été modifié';
+    if ($lang === 'en') {
+        $body = $hello . "\n\nYour Nichoir password was changed"
+            . ($changedByAdmin ? ' by support' : '')
+            . ". All existing account sessions were signed out.\n\nIf you did not expect this change, contact Nichoir support immediately.";
+    } else {
+        $body = $hello . "\n\nTon mot de passe Nichoir a été modifié"
+            . ($changedByAdmin ? ' par le support' : '')
+            . ". Toutes les sessions existantes du compte ont été déconnectées.\n\nSi tu n’attendais pas ce changement, contacte immédiatement le support Nichoir.";
+    }
+    smtp_send_email($pdo, (string) $user['email'], $subject, $body);
+}
+
 function ticket_notification_create(PDO $pdo, int $ticketId, int $userId, string $recipient, string $subject, string $body): int
 {
     if ($recipient === '') {

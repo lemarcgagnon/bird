@@ -9,10 +9,10 @@ import init, {
   export_panels_zip,
   mesh_report_json,
   plan_preview_svg,
-} from '../wasm/pkg/wasm.js?v=20260716-surface-lod-v1';
+} from '../wasm/pkg/wasm.js?v=20260716-movable-view-controls-v2';
 import * as THREE from './vendor/three.module.min.js';
 
-const APP_BUILD_ID = '20260716-surface-lod-v1';
+const APP_BUILD_ID = '20260716-movable-view-controls-v2';
 const root = document.getElementById('app');
 const LANG_KEY = 'nichoir-lang';
 const THEME_KEY = 'nichoir-theme';
@@ -46,6 +46,7 @@ function detectPhpBase() {
 const PHP_BASE = detectPhpBase();
 localStorage.removeItem('nichoir-auth-token');
 const MESH_REPORT_STORAGE_KEY = 'nichoir-last-mesh-report';
+const VIEWER_CONTROLS_POSITION_KEY = 'nichoir-viewer-controls-position';
 const MAX_DECO_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_DECO_STL_FILE_BYTES = 100 * 1024 * 1024;
 const MAX_DECO_STL_TRIANGLES = 1000000;
@@ -585,6 +586,8 @@ let frameId = null;
 let decoViewRefreshFrame = null;
 let stlInteractionRenderTimer = null;
 let stlInteractionPreviewActive = false;
+let viewerControlsPanelCleanup = null;
+let viewerControlsPosition = loadViewerControlsPosition();
 let activeTab = 'dim';
 let viewerState = null;
 let fitViewerOnNextRender = true;
@@ -4016,6 +4019,156 @@ function restoreUiState(state) {
   }
 }
 
+function loadViewerControlsPosition() {
+  try {
+    const value = JSON.parse(localStorage.getItem(VIEWER_CONTROLS_POSITION_KEY) || 'null');
+    if (Number.isFinite(value?.x) && Number.isFinite(value?.y)) {
+      return { x: Number(value.x), y: Number(value.y) };
+    }
+  } catch (_) {
+    // Invalid persisted UI state falls back to the default top-right position.
+  }
+  return null;
+}
+
+function persistViewerControlsPosition() {
+  try {
+    if (viewerControlsPosition) {
+      localStorage.setItem(VIEWER_CONTROLS_POSITION_KEY, JSON.stringify(viewerControlsPosition));
+    } else {
+      localStorage.removeItem(VIEWER_CONTROLS_POSITION_KEY);
+    }
+  } catch (_) {
+    // Moving the palette still works when browser storage is unavailable.
+  }
+}
+
+function placeViewerControls(panel, workspace, x, y, persist = false) {
+  if (!panel || !workspace) return;
+  const margin = 8;
+  const maxX = Math.max(margin, workspace.clientWidth - panel.offsetWidth - margin);
+  const maxY = Math.max(margin, workspace.clientHeight - panel.offsetHeight - margin);
+  const nextX = Math.round(Math.max(margin, Math.min(maxX, Number(x) || 0)));
+  const nextY = Math.round(Math.max(margin, Math.min(maxY, Number(y) || 0)));
+  panel.style.left = `${nextX}px`;
+  panel.style.top = `${nextY}px`;
+  panel.style.right = 'auto';
+  viewerControlsPosition = { x: nextX, y: nextY };
+  if (persist) persistViewerControlsPosition();
+}
+
+function resetViewerControlsPosition(panel) {
+  viewerControlsPosition = null;
+  persistViewerControlsPosition();
+  panel.style.removeProperty('left');
+  panel.style.removeProperty('top');
+  panel.style.removeProperty('right');
+}
+
+function bindMovableViewerControls() {
+  viewerControlsPanelCleanup?.();
+  viewerControlsPanelCleanup = null;
+  const workspace = root.querySelector('.workspace');
+  const panel = root.querySelector('[data-viewer-controls]');
+  const handle = panel?.querySelector('[data-viewer-controls-handle]');
+  if (!workspace || !panel || !handle) return;
+
+  const constrainStoredPosition = () => {
+    if (viewerControlsPosition) {
+      placeViewerControls(panel, workspace, viewerControlsPosition.x, viewerControlsPosition.y);
+    }
+  };
+  constrainStoredPosition();
+
+  let pointerId = null;
+  let startPointerX = 0;
+  let startPointerY = 0;
+  let startPanelX = 0;
+  let startPanelY = 0;
+
+  const onPointerDown = (event) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const workspaceRect = workspace.getBoundingClientRect();
+    const panelRect = panel.getBoundingClientRect();
+    pointerId = event.pointerId;
+    startPointerX = event.clientX;
+    startPointerY = event.clientY;
+    startPanelX = panelRect.left - workspaceRect.left;
+    startPanelY = panelRect.top - workspaceRect.top;
+    placeViewerControls(panel, workspace, startPanelX, startPanelY);
+    handle.setPointerCapture?.(pointerId);
+    panel.classList.add('is-dragging');
+    event.preventDefault();
+  };
+  const onPointerMove = (event) => {
+    if (pointerId !== event.pointerId) return;
+    placeViewerControls(
+      panel,
+      workspace,
+      startPanelX + event.clientX - startPointerX,
+      startPanelY + event.clientY - startPointerY
+    );
+    event.preventDefault();
+  };
+  const finishPointerMove = (event) => {
+    if (pointerId !== event.pointerId) return;
+    if (handle.hasPointerCapture?.(pointerId)) handle.releasePointerCapture(pointerId);
+    pointerId = null;
+    panel.classList.remove('is-dragging');
+    persistViewerControlsPosition();
+  };
+  const onKeyDown = (event) => {
+    if (event.key === 'Home') {
+      event.preventDefault();
+      resetViewerControlsPosition(panel);
+      return;
+    }
+    const directions = {
+      ArrowLeft: [-1, 0],
+      ArrowRight: [1, 0],
+      ArrowUp: [0, -1],
+      ArrowDown: [0, 1],
+    };
+    const direction = directions[event.key];
+    if (!direction) return;
+    event.preventDefault();
+    const workspaceRect = workspace.getBoundingClientRect();
+    const panelRect = panel.getBoundingClientRect();
+    const currentX = panelRect.left - workspaceRect.left;
+    const currentY = panelRect.top - workspaceRect.top;
+    const step = event.shiftKey ? 1 : 12;
+    placeViewerControls(
+      panel,
+      workspace,
+      currentX + (direction[0] * step),
+      currentY + (direction[1] * step),
+      true
+    );
+  };
+
+  handle.addEventListener('pointerdown', onPointerDown);
+  handle.addEventListener('pointermove', onPointerMove);
+  handle.addEventListener('pointerup', finishPointerMove);
+  handle.addEventListener('pointercancel', finishPointerMove);
+  handle.addEventListener('keydown', onKeyDown);
+  const resizeObserver = typeof ResizeObserver === 'function'
+    ? new ResizeObserver(constrainStoredPosition)
+    : null;
+  resizeObserver?.observe(workspace);
+  resizeObserver?.observe(panel);
+  if (!resizeObserver) window.addEventListener('resize', constrainStoredPosition);
+
+  viewerControlsPanelCleanup = () => {
+    resizeObserver?.disconnect();
+    if (!resizeObserver) window.removeEventListener('resize', constrainStoredPosition);
+    handle.removeEventListener('pointerdown', onPointerDown);
+    handle.removeEventListener('pointermove', onPointerMove);
+    handle.removeEventListener('pointerup', finishPointerMove);
+    handle.removeEventListener('pointercancel', finishPointerMove);
+    handle.removeEventListener('keydown', onKeyDown);
+  };
+}
+
 function syncRangeControl(key, value) {
   const control = root.querySelector(`[data-param="${key}"]`)?.closest('.range-control')
     || root.querySelector(`[data-param-number="${key}"]`)?.closest('.range-control');
@@ -4755,9 +4908,12 @@ function render(options = {}) {
   setDocumentLanguage();
   ensureDecos();
   disposeDecoUploadPreview(false);
+  viewerControlsPanelCleanup?.();
+  viewerControlsPanelCleanup = null;
   root.innerHTML = render_app_html(stringifyParamsForShell(params));
   applyTheme();
   enhanceAppIcons(root);
+  bindMovableViewerControls();
   attachDecorLibraryPanel();
 
   const accountModal = root.querySelector('[data-account-modal]');
@@ -5306,6 +5462,8 @@ window.addEventListener('pagehide', () => {
   stlPreviewWorker?.terminate();
   stlPreviewWorker = null;
   rejectStlPreviewWorkerRequests(new Error('page_unloaded'));
+  viewerControlsPanelCleanup?.();
+  viewerControlsPanelCleanup = null;
   disposeDecoUploadPreview(true);
   disposeViewerState();
 });

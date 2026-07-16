@@ -1968,15 +1968,59 @@ input[type="range"] {
 
 .viewer-controls {
   position: absolute;
-  top: 58px;
+  top: 78px;
   right: 16px;
-  z-index: 2;
+  z-index: 3;
   width: min(360px, calc(100% - 32px));
-  padding: 10px;
+  padding: 0;
+  overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: color-mix(in srgb, var(--panel) 90%, transparent);
   box-shadow: 0 12px 35px color-mix(in srgb, #000 18%, transparent);
+  will-change: left, top;
+}
+
+.viewer-controls.is-dragging {
+  box-shadow: 0 18px 44px color-mix(in srgb, #000 26%, transparent);
+}
+
+.viewer-controls-handle {
+  min-height: 52px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.viewer-controls.is-dragging .viewer-controls-handle {
+  cursor: grabbing;
+}
+
+.viewer-controls-handle strong {
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.viewer-controls-handle small {
+  grid-column: 1;
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.25;
+}
+
+.viewer-controls-drag-glyph {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  color: var(--accent);
+  font-size: 18px;
+  line-height: 1;
 }
 
 .viewer-control-group p {
@@ -2070,41 +2114,19 @@ input[type="range"] {
   min-height: 44px;
 }
 
-.viewer-controls > summary {
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  padding: 0 12px;
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  list-style: none;
-}
-
-.viewer-controls > summary::-webkit-details-marker {
-  display: none;
-}
-
-.viewer-controls > summary::after {
-  content: '⌄';
-  margin-left: auto;
-  color: var(--accent);
-}
-
-.viewer-controls[open] > summary::after {
-  transform: rotate(180deg);
-}
-
 .viewer-controls .viewer-control-group,
 .viewer-controls > .range-control {
   margin: 0 10px 10px;
 }
 
+.viewer-controls .viewer-control-group {
+  margin-top: 10px;
+}
+
 .table-wrap:focus-visible,
-.viewer-controls > summary:focus-visible {
+.viewer-controls-handle:focus-visible {
   outline: 3px solid color-mix(in srgb, var(--accent) 60%, transparent);
-  outline-offset: 2px;
+  outline-offset: -3px;
 }
 
 @media (max-width: 850px) {

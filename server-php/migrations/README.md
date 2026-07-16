@@ -17,7 +17,7 @@ réécrire leur historique.
 
 ## Interface publique
 
-- [`001_init.sql`](001_init.sql) à [`006_legal_consent.sql`](006_legal_consent.sql)
+- [`001_init.sql`](001_init.sql) à [`007_password_reset_tokens.sql`](007_password_reset_tokens.sql)
   : ordre alphabétique appliqué à SQLite et enregistré dans
   `schema_migrations`.
 - `run_migrations_for_pdo()` : exécute ces fichiers pour SQLite et

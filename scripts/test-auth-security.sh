@@ -44,7 +44,7 @@ php "$ROOT/tests/support/seed-auth-security.php" > "$TMP_ROOT/fixture.json"
 export NICHOIR_ADMIN_PASSWORD_HASH
 NICHOIR_ADMIN_PASSWORD_HASH="$(php -r '$d=json_decode(file_get_contents($argv[1]),true); echo $d["admin_password_hash"];' "$TMP_ROOT/fixture.json")"
 
-php "$ROOT/tests/support/fake-smtp-server.php" "$SMTP_PORT" "$TMP_ROOT/mail" 1 > "$TMP_ROOT/smtp.log" 2>&1 &
+php "$ROOT/tests/support/fake-smtp-server.php" "$SMTP_PORT" "$TMP_ROOT/mail" 4 > "$TMP_ROOT/smtp.log" 2>&1 &
 SMTP_PID=$!
 php -d "session.save_path=$TMP_ROOT/sessions" \
   -S "127.0.0.1:${PORT}" \
@@ -88,6 +88,29 @@ ADMIN_PASSWORD="$(fixture_value admin_password)"
 STALE_TOKEN="$(fixture_value stale_token)"
 BEARER_TOKEN="$(fixture_value bearer_token)"
 IDLE_TOKEN="$(fixture_value idle_token)"
+USER_ID="$(fixture_value user_id)"
+PROFILE_RESET_TOKEN="$(fixture_value profile_reset_token)"
+
+curl --silent --show-error --dump-header "$TMP_ROOT/account-headers" --output "$TMP_ROOT/account-page" "$BASE_URL/account?lang=fr"
+if ! grep -Eqi '^Referrer-Policy: no-referrer' "$TMP_ROOT/account-headers" \
+  || ! grep -Eqi '^Cache-Control: .*no-store' "$TMP_ROOT/account-headers"; then
+  echo "Account recovery page is missing no-referrer/no-store protections." >&2
+  sed -n '1,80p' "$TMP_ROOT/account-headers" >&2
+  exit 1
+fi
+
+NICHOIR_ENV=production NICHOIR_PUBLIC_BASE_URL=http://insecure.example.test php -r '
+  require $argv[1] . "/server-php/src/helpers.php";
+  require $argv[1] . "/server-php/src/db.php";
+  require $argv[1] . "/server-php/src/mail.php";
+  require $argv[1] . "/server-php/src/stripe.php";
+  try {
+    send_password_reset_email(new PDO("sqlite::memory:"), ["email" => "security@example.test"], str_repeat("x", 43), "fr");
+  } catch (RuntimeException $e) {
+    exit($e->getMessage() === "password_reset_https_required" ? 0 : 2);
+  }
+  exit(1);
+' "$ROOT"
 
 STATUS="$(curl --silent --show-error --header "Authorization: Bearer $BEARER_TOKEN" --output "$TMP_ROOT/body" --write-out '%{http_code}' "$BASE_URL/api/me")"
 assert_status 401 "$STATUS" "Removed bearer fallback"
@@ -108,6 +131,8 @@ STATUS="$(curl --silent --show-error --cookie "nichoir_account_session=$STALE_TO
 assert_status 401 "$STATUS" "Other session revocation"
 STATUS="$(curl --silent --show-error --cookie "$TMP_ROOT/account-cookies" --output "$TMP_ROOT/body" --write-out '%{http_code}' "$BASE_URL/api/me")"
 assert_status 200 "$STATUS" "Current session retained"
+STATUS="$(curl --silent --show-error --header 'Content-Type: application/json' --data "{\"token\":\"$PROFILE_RESET_TOKEN\",\"password\":\"ObsoleteSecurity-2026!\",\"password_confirmation\":\"ObsoleteSecurity-2026!\"}" --output "$TMP_ROOT/body" --write-out '%{http_code}' "$BASE_URL/api/auth/reset-password")"
+assert_status 400 "$STATUS" "Profile password change invalidates outstanding reset links"
 
 NEW_EMAIL="auth-security-updated@example.com"
 STATUS="$(curl --silent --show-error --cookie "$TMP_ROOT/account-cookies" --header 'Content-Type: application/json' --data "{\"display_name\":\"Auth Security\",\"email\":\"$NEW_EMAIL\",\"current_password\":\"ReplacementSecurity-2026!\"}" --output "$TMP_ROOT/body" --write-out '%{http_code}' "$BASE_URL/api/profile")"
@@ -141,6 +166,105 @@ php -r '
   if (($d["user"]["pending_email"] ?? "") !== "") exit(2);
 ' "$TMP_ROOT/body" "$NEW_EMAIL"
 
+RESET_SESSION_TOKEN="$(NICHOIR_ENV=development NICHOIR_DB_DRIVER=sqlite NICHOIR_SQLITE_PATH="$TMP_ROOT/test.sqlite" php -r '
+  require $argv[1] . "/server-php/src/helpers.php";
+  require $argv[1] . "/server-php/src/db.php";
+  require $argv[1] . "/server-php/src/auth.php";
+  echo create_session((int) $argv[2]);
+' "$ROOT" "$USER_ID")"
+
+read -r STATUS UNKNOWN_RESET_TIME < <(curl --silent --show-error --header 'Content-Type: application/json' --data '{"email":"missing-account@example.com","lang":"fr"}' --output "$TMP_ROOT/forgot-unknown.json" --write-out '%{http_code} %{time_total}\n' "$BASE_URL/api/auth/forgot-password")
+assert_status 202 "$STATUS" "Unknown password reset request"
+read -r STATUS KNOWN_RESET_TIME < <(curl --silent --show-error --header 'Content-Type: application/json' --data "{\"email\":\"$NEW_EMAIL\",\"lang\":\"fr\"}" --output "$TMP_ROOT/forgot-known.json" --write-out '%{http_code} %{time_total}\n' "$BASE_URL/api/auth/forgot-password")
+assert_status 202 "$STATUS" "Known password reset request"
+if ! cmp -s "$TMP_ROOT/forgot-unknown.json" "$TMP_ROOT/forgot-known.json"; then
+  echo "Password reset request reveals whether the account exists." >&2
+  exit 1
+fi
+php -r '
+  $unknown=(float) $argv[1]; $known=(float) $argv[2];
+  if ($unknown < 0.70 || $known < 0.70 || abs($unknown - $known) > 0.20) exit(1);
+' "$UNKNOWN_RESET_TIME" "$KNOWN_RESET_TIME" || {
+  echo "Password reset response timing is not sufficiently uniform: unknown=$UNKNOWN_RESET_TIME known=$KNOWN_RESET_TIME" >&2
+  exit 1
+}
+
+for _ in $(seq 1 30); do
+  [ -f "$TMP_ROOT/mail/message-2.eml" ] && break
+  sleep 0.1
+done
+if [ ! -f "$TMP_ROOT/mail/message-2.eml" ]; then
+  echo "Password reset message was not captured." >&2
+  exit 1
+fi
+RESET_TOKEN="$(php -r '$m=file_get_contents($argv[1]); preg_match("/#reset_token=([A-Za-z0-9_-]{43})/", $m, $x); echo $x[1] ?? "";' "$TMP_ROOT/mail/message-2.eml")"
+if [ -z "$RESET_TOKEN" ]; then
+  echo "Password reset token was not found in the email link." >&2
+  exit 1
+fi
+if rg -Fq "$RESET_TOKEN" "$TMP_ROOT/server.log"; then
+  echo "Raw password reset token leaked into the server log." >&2
+  exit 1
+fi
+php -r '
+  $pdo=new PDO("sqlite:" . $argv[1]);
+  $row=$pdo->query("SELECT token_hash, used_at, expires_at FROM password_reset_tokens ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+  if (!is_array($row) || !hash_equals(hash("sha256", $argv[2]), (string) $row["token_hash"])) exit(1);
+  if ((string) $row["token_hash"] === $argv[2] || $row["used_at"] !== null || (string) $row["expires_at"] <= gmdate("Y-m-d H:i:s")) exit(2);
+' "$TMP_ROOT/test.sqlite" "$RESET_TOKEN"
+
+STATUS="$(curl --silent --show-error --header 'Content-Type: application/json' --data "{\"token\":\"$RESET_TOKEN\",\"password\":\"RecoveredSecurity-2026!\",\"password_confirmation\":\"DifferentSecurity-2026!\",\"lang\":\"fr\"}" --output "$TMP_ROOT/body" --write-out '%{http_code}' "$BASE_URL/api/auth/reset-password")"
+assert_status 400 "$STATUS" "Password reset confirmation mismatch"
+STATUS="$(curl --silent --show-error --header 'Content-Type: application/json' --data "{\"token\":\"$RESET_TOKEN\",\"password\":\"RecoveredSecurity-2026!\",\"password_confirmation\":\"RecoveredSecurity-2026!\",\"lang\":\"fr\"}" --output "$TMP_ROOT/body" --write-out '%{http_code}' "$BASE_URL/api/auth/reset-password")"
+assert_status 200 "$STATUS" "Password reset completion"
+php -r '
+  $pdo=new PDO("sqlite:" . $argv[1]);
+  foreach (["password_reset_tokens", "auth_rate_limits", "app_logs", "audit_logs"] as $table) {
+    $rows=$pdo->query("SELECT * FROM " . $table)->fetchAll(PDO::FETCH_ASSOC);
+    $encoded=json_encode($rows, JSON_UNESCAPED_SLASHES);
+    if (is_string($encoded) && str_contains($encoded, $argv[2])) exit(1);
+  }
+' "$TMP_ROOT/test.sqlite" "$RESET_TOKEN" || {
+  echo "Raw password reset token leaked into persistent security data." >&2
+  exit 1
+}
+if rg -Fq "$RESET_TOKEN" "$TMP_ROOT/server.log"; then
+  echo "Raw password reset token leaked into the server log." >&2
+  exit 1
+fi
+
+STATUS="$(curl --silent --show-error --cookie "$TMP_ROOT/account-cookies" --output "$TMP_ROOT/body" --write-out '%{http_code}' "$BASE_URL/api/me")"
+assert_status 401 "$STATUS" "Current session revoked by password reset"
+STATUS="$(curl --silent --show-error --cookie "nichoir_account_session=$RESET_SESSION_TOKEN" --output "$TMP_ROOT/body" --write-out '%{http_code}' "$BASE_URL/api/me")"
+assert_status 401 "$STATUS" "Other session revoked by password reset"
+STATUS="$(curl --silent --show-error --header 'Content-Type: application/json' --data "{\"token\":\"$RESET_TOKEN\",\"password\":\"ReplaySecurity-2026!\",\"password_confirmation\":\"ReplaySecurity-2026!\"}" --output "$TMP_ROOT/body" --write-out '%{http_code}' "$BASE_URL/api/auth/reset-password")"
+assert_status 400 "$STATUS" "Password reset token replay"
+
+EXPIRED_RESET_TOKEN="$(php -r 'echo rtrim(strtr(base64_encode(str_repeat("x", 32)), "+/", "-_"), "=");')"
+NICHOIR_ENV=development NICHOIR_DB_DRIVER=sqlite NICHOIR_SQLITE_PATH="$TMP_ROOT/test.sqlite" php -r '
+  require $argv[1] . "/server-php/src/helpers.php";
+  require $argv[1] . "/server-php/src/db.php";
+  require $argv[1] . "/server-php/src/auth.php";
+  db()->prepare("INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)")
+    ->execute([(int) $argv[2], token_hash($argv[3]), "2000-01-01 00:00:00"]);
+' "$ROOT" "$USER_ID" "$EXPIRED_RESET_TOKEN"
+STATUS="$(curl --silent --show-error --header 'Content-Type: application/json' --data "{\"token\":\"$EXPIRED_RESET_TOKEN\",\"password\":\"ExpiredSecurity-2026!\",\"password_confirmation\":\"ExpiredSecurity-2026!\"}" --output "$TMP_ROOT/body" --write-out '%{http_code}' "$BASE_URL/api/auth/reset-password")"
+assert_status 400 "$STATUS" "Expired password reset token"
+
+STATUS="$(curl --silent --show-error --cookie-jar "$TMP_ROOT/account-cookies" --header 'Content-Type: application/json' --data "{\"email\":\"$NEW_EMAIL\",\"password\":\"ReplacementSecurity-2026!\"}" --output "$TMP_ROOT/body" --write-out '%{http_code}' "$BASE_URL/api/auth/login")"
+assert_status 401 "$STATUS" "Old password rejected after reset"
+STATUS="$(curl --silent --show-error --cookie-jar "$TMP_ROOT/account-cookies" --header 'Content-Type: application/json' --data "{\"email\":\"$NEW_EMAIL\",\"password\":\"RecoveredSecurity-2026!\"}" --output "$TMP_ROOT/body" --write-out '%{http_code}' "$BASE_URL/api/auth/login")"
+assert_status 200 "$STATUS" "New password accepted after reset"
+
+for _ in $(seq 1 30); do
+  [ -f "$TMP_ROOT/mail/message-3.eml" ] && break
+  sleep 0.1
+done
+if [ ! -f "$TMP_ROOT/mail/message-3.eml" ] || ! rg -q "sessions" "$TMP_ROOT/mail/message-3.eml"; then
+  echo "Password change confirmation email was not captured." >&2
+  exit 1
+fi
+
 NICHOIR_ENV=development NICHOIR_DB_DRIVER=sqlite NICHOIR_SQLITE_PATH="$TMP_ROOT/test.sqlite" php -r '
   require $argv[1] . "/server-php/src/helpers.php";
   require $argv[1] . "/server-php/src/db.php";
@@ -148,14 +272,14 @@ NICHOIR_ENV=development NICHOIR_DB_DRIVER=sqlite NICHOIR_SQLITE_PATH="$TMP_ROOT/
 ' "$ROOT"
 STATUS="$(curl --silent --show-error --cookie "$TMP_ROOT/account-cookies" --header 'Content-Type: application/json' --data '{"current_password":"wrong","confirmation":"DELETE"}' --output "$TMP_ROOT/body" --write-out '%{http_code}' "$BASE_URL/api/account/deletion-request")"
 assert_status 403 "$STATUS" "Deletion request reauthentication"
-STATUS="$(curl --silent --show-error --cookie "$TMP_ROOT/account-cookies" --header 'Content-Type: application/json' --data '{"current_password":"ReplacementSecurity-2026!","confirmation":"DELETE"}' --output "$TMP_ROOT/body" --write-out '%{http_code}' "$BASE_URL/api/account/deletion-request")"
+STATUS="$(curl --silent --show-error --cookie "$TMP_ROOT/account-cookies" --header 'Content-Type: application/json' --data '{"current_password":"RecoveredSecurity-2026!","confirmation":"DELETE"}' --output "$TMP_ROOT/body" --write-out '%{http_code}' "$BASE_URL/api/account/deletion-request")"
 assert_status 201 "$STATUS" "Deletion request creation"
 DELETION_TICKET_ID="$(php -r '$d=json_decode(file_get_contents($argv[1]),true); echo (int) ($d["ticket_id"] ?? 0);' "$TMP_ROOT/body")"
 if [ "$DELETION_TICKET_ID" -le 0 ]; then
   echo "Deletion request did not return an auditable ticket." >&2
   exit 1
 fi
-STATUS="$(curl --silent --show-error --cookie "$TMP_ROOT/account-cookies" --header 'Content-Type: application/json' --data '{"current_password":"ReplacementSecurity-2026!","confirmation":"DELETE"}' --output "$TMP_ROOT/body" --write-out '%{http_code}' "$BASE_URL/api/account/deletion-request")"
+STATUS="$(curl --silent --show-error --cookie "$TMP_ROOT/account-cookies" --header 'Content-Type: application/json' --data '{"current_password":"RecoveredSecurity-2026!","confirmation":"DELETE"}' --output "$TMP_ROOT/body" --write-out '%{http_code}' "$BASE_URL/api/account/deletion-request")"
 assert_status 200 "$STATUS" "Deletion request idempotent reuse"
 php -r '
   $pdo=new PDO("sqlite:" . $argv[1]);
@@ -205,6 +329,26 @@ if [ -z "$NEW_ADMIN_SESSION" ] || [ "$NEW_ADMIN_SESSION" = "$OLD_ADMIN_SESSION" 
   exit 1
 fi
 
+NICHOIR_ENV=development NICHOIR_DB_DRIVER=sqlite NICHOIR_SQLITE_PATH="$TMP_ROOT/test.sqlite" php -r '
+  require $argv[1] . "/server-php/src/helpers.php";
+  require $argv[1] . "/server-php/src/db.php";
+  setting_set(db(), "smtp_enabled", "1");
+' "$ROOT"
+STATUS="$(curl --silent --show-error --cookie "$TMP_ROOT/admin-cookies" --data-urlencode "csrf_token=$CSRF" --data-urlencode 'action=reset_password' --data-urlencode "user_id=$USER_ID" --data-urlencode 'password=AdminResetSecurity-2026!' --output "$TMP_ROOT/body" --write-out '%{http_code}' "$BASE_URL/gestion-nichoir")"
+assert_status 302 "$STATUS" "Admin client password reset"
+STATUS="$(curl --silent --show-error --cookie "$TMP_ROOT/account-cookies" --output "$TMP_ROOT/body" --write-out '%{http_code}' "$BASE_URL/api/me")"
+assert_status 401 "$STATUS" "Admin reset revokes client sessions"
+STATUS="$(curl --silent --show-error --header 'Content-Type: application/json' --data "{\"email\":\"$NEW_EMAIL\",\"password\":\"AdminResetSecurity-2026!\"}" --output "$TMP_ROOT/body" --write-out '%{http_code}' "$BASE_URL/api/auth/login")"
+assert_status 200 "$STATUS" "Admin reset password accepted"
+for _ in $(seq 1 30); do
+  [ -f "$TMP_ROOT/mail/message-4.eml" ] && break
+  sleep 0.1
+done
+if [ ! -f "$TMP_ROOT/mail/message-4.eml" ] || ! rg -q "support" "$TMP_ROOT/mail/message-4.eml"; then
+  echo "Admin password reset confirmation email was not captured." >&2
+  exit 1
+fi
+
 for mode in idle absolute; do
   SESSION_ID="authsecurity${mode}"
   php -d "session.save_path=$TMP_ROOT/sessions" -r '
@@ -223,6 +367,11 @@ done
 echo "Authentication security regression: PASS"
 echo "- cookie-only account authentication with idle expiry"
 echo "- current-password reauthentication and other-session revocation"
+echo "- generic email-link password recovery with hashed, expiring, single-use tokens"
+echo "- password recovery and admin reset revoke every client session and send confirmation"
+echo "- reset links require production HTTPS and stay out of URLs, logs and persistent records"
+echo "- generic responses have equivalent bodies and a tested timing floor"
+echo "- password/email changes invalidate outstanding recovery links"
 echo "- new email remains pending until code verification"
 echo "- reauthenticated account-deletion request creates one auditable support ticket"
 echo "- Checkout refuses missing consent and unapproved policy configuration"

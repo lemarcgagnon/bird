@@ -1240,6 +1240,9 @@ function admin_notice_message(string $notice): string
         'library_settings_invalid' => 'Reglages librairie invalides. Verifie les limites et les chemins.',
         'library_thumbnail_regenerated' => 'Miniature STL regeneree.',
         'library_thumbnail_error' => 'Miniature STL refusee.',
+        'mot_de_passe_modifie' => 'Mot de passe modifie. Toutes les sessions client ont ete revoquees et une confirmation a ete envoyee.',
+        'mot_de_passe_modifie_email_erreur' => 'Mot de passe modifie et sessions revoquees, mais la confirmation courriel n a pas pu etre envoyee. Verifie SMTP.',
+        'mot_de_passe_erreur' => 'Le mot de passe client n a pas pu etre modifie.',
     ];
     return $messages[$notice] ?? $notice;
 }

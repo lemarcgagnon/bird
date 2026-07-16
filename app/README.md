@@ -29,6 +29,9 @@ sans envoyer les maillages lourds au backend.
   `/api/exports/quote`, `/authorize` et `/consume`.
 - Hooks `data-*` produits par Rust : interface DOM que `app.js` lie sans la
   reconstruire.
+- `data-viewer-controls` : palette 3D toujours ouverte; sa poignée
+  `data-viewer-controls-handle` est déplaçable à la souris, au toucher et aux
+  flèches clavier, avec une position bornée à la zone de travail.
 - `data-deco-preview` : viewer local du STL importé, alimenté par un LOD borné
   calculé hors du thread UI; les octets complets restent disponibles pour
   l'export de fabrication.

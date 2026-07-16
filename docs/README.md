@@ -30,6 +30,8 @@ explicites.
 - [`legal-content-inputs.md`](legal-content-inputs.md) : faits métier et
   validations juridiques requis.
 - [`dependency-provenance.md`](dependency-provenance.md) : provenance Three.js.
+- [`password-recovery-security-audit.md`](password-recovery-security-audit.md) :
+  modèle de menace, contrôles et preuves du parcours de récupération client.
 - `refactoring-*.md` : plan, contrat de non-régression, smoke, journal et reprise.
 - [`hig-ux-audit-2026-06-23.md`](hig-ux-audit-2026-06-23.md) : audit UX/HIG de
   référence.

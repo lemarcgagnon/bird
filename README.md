@@ -56,8 +56,10 @@ PNG (`iso`, `front`, `top`, `side`); ni l'original payant ni une géométrie
 échantillonnée ne traverse l'API de prévisualisation.
 
 Les comptes utilisent un cookie HttpOnly SameSite, des mots de passe hachés et
-des sessions stockées par le backend local. SMTP sert à livrer les codes de
-vérification, mais aucun fournisseur d'identité externe n'est requis.
+des sessions stockées par le backend local. SMTP livre les codes de
+vérification et les liens de récupération à usage unique; une réinitialisation
+réussie révoque toutes les sessions client. Aucun fournisseur d'identité
+externe n'est requis.
 
 ## Commandes essentielles
 
@@ -70,6 +72,7 @@ Toutes les commandes partent de la racine sauf indication contraire.
 - Serveur statique local : `php -S 127.0.0.1:8016 -t .`.
 - Build WASM : `(cd wasm && wasm-pack build --target web)`.
 - Tests complets : `NICHOIR_REQUIRE_BROWSER=1 scripts/test-all.sh`.
+- Sécurité identité/récupération : `scripts/test-auth-security.sh`.
 - Test géométrique ciblé : `node scripts/mesh-smoke.mjs` après un build WASM.
 - Lint : inclus dans `scripts/test-all.sh`; contrôles ciblés avec `php -l` et
   `node --check`.
@@ -97,6 +100,8 @@ Toutes les commandes partent de la racine sauf indication contraire.
   dépendance et validation CSP.
 - Les migrations appliquées ne sont pas réécrites; toute évolution de schéma
   reçoit une nouvelle migration et un nouveau marqueur de release.
+- Un lien de récupération reste haché en base, expire, ne fonctionne qu'une
+  fois et ne doit jamais apparaître dans une route, un log ou une preuve.
 
 ## Reprendre le travail
 
@@ -139,3 +144,5 @@ Toutes les commandes partent de la racine sauf indication contraire.
   [`deployment/namecheap/README.md`](deployment/namecheap/README.md).
 - État de lancement, volontairement séparé :
   [`docs/launch-readiness-plan.md`](docs/launch-readiness-plan.md).
+- Audit récupération de mot de passe :
+  [`docs/password-recovery-security-audit.md`](docs/password-recovery-security-audit.md).

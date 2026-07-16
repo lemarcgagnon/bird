@@ -20,6 +20,8 @@ données, migrations et originaux restent privés.
 
 - [`index.php`](index.php) : pages `/`, `/pricing`, `/library`, `/account`,
   `/terms`, `/legal`, admin configurable, API `/api/*` et `/stripe/webhook`.
+- `POST /api/auth/forgot-password` et `POST /api/auth/reset-password` : demande
+  générique puis consommation atomique du lien de récupération client.
 - `/api/health` : `env`, état DB, driver et marqueur de schéma.
 - [`site.css`](site.css), [`landing-home.css`](landing-home.css),
   [`library-preview.js`](library-preview.js) et `assets/*` : assets servis par le
@@ -56,12 +58,16 @@ données, migrations et originaux restent privés.
   scripts inline non autorisés.
 - Le chemin admin est configurable et absent des réponses publiques afin de
   limiter les informations partagées, en complément de l'auth/CSRF.
+- La page `/account` applique `no-store` et `no-referrer`; le jeton reçu dans le
+  fragment URL est retiré de l'historique avant toute autre interaction.
 
 ## Avant de modifier
 
 - Vérifier le contrat source et artefact pour tout nouvel asset.
 - Ajouter un test d'autorisation pour toute route qui sert un fichier privé.
 - Tester production fail-closed si le bootstrap DB/config change.
+- Rejouer `scripts/test-auth-security.sh` après toute modification des routes
+  compte, SMTP, sessions, rate limits ou headers de récupération.
 
 ## Interdits
 

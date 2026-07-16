@@ -1167,6 +1167,9 @@ fn t(lang: &str, key: &str) -> &'static str {
         ("en", "close_account") => "Close",
         ("en", "close_account_aria") => "Close account",
         ("en", "viewer_controls_aria") => "View controls",
+        ("en", "viewer_controls_move_hint") => {
+            "Drag to move. Use arrow keys to move and Home to reset."
+        }
         ("en", "viewer_preview_aria") => "3D preview",
         ("en", "axis_width") => "width",
         ("en", "axis_height") => "height",
@@ -1479,6 +1482,9 @@ fn t(lang: &str, key: &str) -> &'static str {
         (_, "close_account") => "Fermer",
         (_, "close_account_aria") => "Fermer le compte",
         (_, "viewer_controls_aria") => "Controles de vue",
+        (_, "viewer_controls_move_hint") => {
+            "Glisser pour deplacer. Utiliser les fleches pour deplacer et Debut pour reinitialiser."
+        }
         (_, "viewer_preview_aria") => "Apercu 3D",
         (_, "axis_width") => "largeur",
         (_, "axis_height") => "hauteur",
@@ -8628,13 +8634,14 @@ pub fn render_app_html(input: &str) -> String {
         plan_svg_or_png = html_escape(t(lang, "plan_svg_or_png")),
     );
     let view_controls = format!(
-        r#"<details class="viewer-controls"><summary>{}</summary><div class="viewer-control-group"><div class="choices">{}{}{}{}</div></div>{}</details>"#,
-        html_escape(t(lang, "viewer_controls_aria")),
-        choice_button(t(lang, "solid"), "mode", "solid", &p.mode),
-        choice_button(t(lang, "wireframe"), "mode", "wireframe", &p.mode),
-        choice_button(t(lang, "xray"), "mode", "xray", &p.mode),
-        choice_button(t(lang, "edges"), "mode", "edges", &p.mode),
-        range_control(
+        r#"<section class="viewer-controls" data-viewer-controls role="region" aria-labelledby="viewer-controls-title"><div class="viewer-controls-handle" data-viewer-controls-handle tabindex="0" aria-label="{move_hint}" aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Home"><strong id="viewer-controls-title">{title}</strong><span class="viewer-controls-drag-glyph" aria-hidden="true">⠿</span><small>{move_hint}</small></div><div class="viewer-control-group"><div class="choices">{solid}{wireframe}{xray}{edges}</div></div>{explode}</section>"#,
+        title = html_escape(t(lang, "viewer_controls_aria")),
+        move_hint = html_escape(t(lang, "viewer_controls_move_hint")),
+        solid = choice_button(t(lang, "solid"), "mode", "solid", &p.mode),
+        wireframe = choice_button(t(lang, "wireframe"), "mode", "wireframe", &p.mode),
+        xray = choice_button(t(lang, "xray"), "mode", "xray", &p.mode),
+        edges = choice_button(t(lang, "edges"), "mode", "edges", &p.mode),
+        explode = range_control(
             t(lang, "explode"),
             "explode",
             0.0,
@@ -9148,7 +9155,9 @@ mod tests {
         assert!(html.contains(r#"role="tab" aria-selected="true""#));
         assert!(html.contains(r#"role="tabpanel" aria-labelledby="app-tab-dim""#));
         assert!(html.contains(r#"type="button" aria-pressed="true""#));
-        assert!(html.contains(r#"<details class="viewer-controls">"#));
+        assert!(html.contains(r#"class="viewer-controls" data-viewer-controls role="region""#));
+        assert!(html.contains(r#"data-viewer-controls-handle tabindex="0""#));
+        assert!(!html.contains(r#"<details class="viewer-controls""#));
         assert!(!nav.contains("account-modal-open"));
     }
 

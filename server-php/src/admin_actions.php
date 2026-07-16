@@ -105,6 +105,9 @@ function admin_update_user(PDO $pdo, array $currentUser): void
                  email_verification_sent_at = CASE WHEN ? <> 'pending' THEN NULL ELSE email_verification_sent_at END
              WHERE id = ?"
         )->execute([$email, $name, $status, $credits, $status, $status, $status, $status, $userId]);
+        if ($email !== (string) $currentUser['email'] || $status !== (string) $currentUser['status']) {
+            invalidate_password_reset_tokens($pdo, $userId);
+        }
         if ($delta !== 0) {
             $pdo->prepare('INSERT INTO credit_ledger (user_id, delta, reason, reference) VALUES (?, ?, ?, ?)')
                 ->execute([$userId, $delta, 'admin_set_balance', 'profile']);
@@ -126,9 +129,36 @@ function admin_reset_password(PDO $pdo, array $currentUser): void
         redirect_admin($userId, 'mot_de_passe_invalide');
         return;
     }
-    $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([password_hash($password, PASSWORD_DEFAULT), $userId]);
-    audit_admin_action($pdo, $userId, 'reset_password', null, 'admin_reset');
-    redirect_admin($userId, 'mot_de_passe_modifie');
+    try {
+        $pdo->beginTransaction();
+        $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?')
+            ->execute([password_hash($password, PASSWORD_DEFAULT), $userId]);
+        $revokedSessions = revoke_all_account_sessions($pdo, $userId);
+        invalidate_password_reset_tokens($pdo, $userId);
+        audit_admin_action($pdo, $userId, 'reset_password', null, 'admin_reset:revoked_sessions=' . $revokedSessions);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        app_log($pdo, 'error', 'admin', 'admin_password_reset_failed', 'Reset mot de passe client refuse', [
+            'user_id' => $userId,
+            'error' => $e->getMessage(),
+        ], $userId, 500);
+        redirect_admin($userId, 'mot_de_passe_erreur');
+        return;
+    }
+
+    try {
+        send_password_changed_email($pdo, $currentUser, 'fr', true);
+        redirect_admin($userId, 'mot_de_passe_modifie');
+    } catch (Throwable $e) {
+        app_log($pdo, 'warning', 'admin', 'admin_password_changed_email_failed', 'Confirmation reset admin non envoyee', [
+            'user_id' => $userId,
+            'error' => $e->getMessage(),
+        ], $userId);
+        redirect_admin($userId, 'mot_de_passe_modifie_email_erreur');
+    }
 }
 
 function admin_delete_user(PDO $pdo, array $currentUser): void

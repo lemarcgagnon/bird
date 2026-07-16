@@ -22,7 +22,10 @@ $requirements = [
     ['rust', 'role="tab" aria-selected='],
     ['rust', 'role="tabpanel"'],
     ['rust', 'aria-pressed='],
-    ['rust', '<details class="viewer-controls">'],
+    ['rust', 'class="viewer-controls" data-viewer-controls role="region"'],
+    ['rust', 'data-viewer-controls-handle tabindex="0"'],
+    ['app_js', 'function bindMovableViewerControls()'],
+    ['app_js', "handle.setPointerCapture?.(pointerId)"],
     ['app_js', "event.key === 'ArrowRight'"],
     ['app_js', "event.key === 'ArrowLeft'"],
     ['app_js', "event.key === 'Home'"],
@@ -37,6 +40,9 @@ $requirements = [
     ['layout', 'tabindex'],
     ['account', 'role="status" aria-live="polite"'],
     ['account', 'aria-describedby="account-status-message"'],
+    ['account', 'data-forgot-password-form'],
+    ['account', 'data-password-reset-form'],
+    ['account', 'autocomplete="new-password" required'],
     ['public', 'event.key === "Escape"'],
     ['public', 'event.key !== "Tab"'],
     ['public', 'toolbar.setAttribute("role", "toolbar")'],
@@ -51,6 +57,6 @@ foreach ($requirements as [$file, $needle]) {
 }
 
 echo "Accessibility/mobile source contract: PASS\n";
-echo "- tabs, panels, toggles and viewer disclosure expose semantic state\n";
+echo "- tabs, panels, toggles and the movable viewer palette expose semantic state\n";
 echo "- keyboard tab navigation and modal focus containment are bound\n";
 echo "- status announcements, 44 px targets and 320 px app layout are guarded\n";

@@ -74,6 +74,12 @@ function render_account_page(): void
         'weak_password' => page_t('weak_password', $lang),
         'invalid_profile' => page_t('invalid_profile', $lang),
         'profile_update_failed' => page_t('profile_update_failed', $lang),
+        'password_reset_request_sent' => page_t('password_reset_request_sent', $lang),
+        'password_reset_request_failed' => page_t('password_reset_request_failed', $lang),
+        'password_reset_success' => page_t('password_reset_success', $lang),
+        'password_reset_invalid' => page_t('password_reset_invalid', $lang),
+        'password_reset_failed' => page_t('password_reset_failed', $lang),
+        'password_confirmation_mismatch' => page_t('password_confirmation_mismatch', $lang),
         'billing_legal_required' => page_t('billing_legal_required', $lang),
         'deletion_request_sent' => page_t('deletion_request_sent', $lang),
         'deletion_request_failed' => page_t('deletion_request_failed', $lang),
@@ -100,7 +106,10 @@ function render_account_page(): void
 	            <form class="client-form" data-login-form>
 		      <label><span>' . h(page_t('email', $lang)) . '</span><input name="email" type="email" autocomplete="username" required></label>
 		      <label><span>' . h(page_t('password', $lang)) . '</span><input name="password" type="password" autocomplete="current-password" required></label>
-	              <button type="submit">' . h(page_t('login', $lang)) . '</button>
+	              <div class="form-actions">
+	                <button type="submit">' . h(page_t('login', $lang)) . '</button>
+	                <button type="button" data-forgot-password-open>' . h(page_t('forgot_password', $lang)) . '</button>
+	              </div>
 	            </form>
 	          </div>
 	          <div class="panel">
@@ -126,6 +135,31 @@ function render_account_page(): void
 	        </section>
 	      </section>
 ' : '') . '
+	      <section class="panel account-recovery-panel" data-password-recovery-shell hidden>
+	        <div data-password-reset-request-view>
+	          <h2>' . h(page_t('forgot_password_title', $lang)) . '</h2>
+	          <p>' . h(page_t('forgot_password_body', $lang)) . '</p>
+	          <form class="client-form" data-forgot-password-form>
+	            <label><span>' . h(page_t('email', $lang)) . '</span><input name="email" type="email" autocomplete="email" required></label>
+	            <div class="form-actions">
+	              <button type="submit">' . h(page_t('forgot_password_submit', $lang)) . '</button>
+	              <button type="button" data-password-recovery-cancel>' . h(page_t('cancel', $lang)) . '</button>
+	            </div>
+	          </form>
+	        </div>
+	        <div data-password-reset-view hidden>
+	          <h2>' . h(page_t('password_reset_title', $lang)) . '</h2>
+	          <p>' . h(page_t('password_reset_body', $lang)) . '</p>
+	          <form class="client-form" data-password-reset-form>
+	            <label><span>' . h(page_t('new_password', $lang)) . '</span><input name="password" type="password" minlength="8" maxlength="200" autocomplete="new-password" required></label>
+	            <label><span>' . h(page_t('password_confirmation', $lang)) . '</span><input name="password_confirmation" type="password" minlength="8" maxlength="200" autocomplete="new-password" required></label>
+	            <div class="form-actions">
+	              <button type="submit">' . h(page_t('password_reset_submit', $lang)) . '</button>
+	              <button type="button" data-password-recovery-cancel>' . h(page_t('cancel', $lang)) . '</button>
+	            </div>
+	          </form>
+	        </div>
+	      </section>
 ' . ($isAuthenticated ? '
 	      <section class="panel account-panel" data-account-summary>
 	        <div class="stat"><span>' . h(page_t('status', $lang)) . '</span><strong data-account-state>' . h(page_t('not_connected', $lang)) . '</strong></div>
@@ -265,6 +299,15 @@ function render_account_page(): void
 	      localStorage.removeItem("nichoir-auth-token");
 	      let selectedTicketId = null;
 	      let selectedTicket = null;
+	      let passwordResetToken = "";
+	      const resetFragment = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+	      const fragmentToken = resetFragment.get("reset_token") || "";
+	      if (/^[A-Za-z0-9_-]{43}$/.test(fragmentToken)) {
+	        passwordResetToken = fragmentToken;
+	        history.replaceState(null, "", window.location.pathname + window.location.search);
+	      }
+	      const passwordResetSuccessPending = sessionStorage.getItem("nichoir-password-reset-success") === "1";
+	      if (passwordResetSuccessPending) sessionStorage.removeItem("nichoir-password-reset-success");
 	      const setText = (selector, value) => {
 	        const element = document.querySelector(selector);
 	        if (element) element.textContent = value;
@@ -301,6 +344,30 @@ function render_account_page(): void
         if (guestShell) guestShell.hidden = isConnected;
         if (authenticatedShell) authenticatedShell.hidden = !isConnected;
         if (accountSummary) accountSummary.hidden = !isConnected;
+      }
+
+      function showPasswordRecovery(view) {
+        const recovery = document.querySelector("[data-password-recovery-shell]");
+        if (!recovery) return;
+        recovery.hidden = false;
+        const guestShell = document.querySelector("[data-account-guest-shell]");
+        const authenticatedShell = document.querySelector("[data-account-authenticated-shell]");
+        const accountSummary = document.querySelector("[data-account-summary]");
+        if (guestShell) guestShell.hidden = true;
+        if (authenticatedShell) authenticatedShell.hidden = true;
+        if (accountSummary) accountSummary.hidden = true;
+        const requestView = recovery.querySelector("[data-password-reset-request-view]");
+        const resetView = recovery.querySelector("[data-password-reset-view]");
+        if (requestView) requestView.hidden = view !== "request";
+        if (resetView) resetView.hidden = view !== "reset";
+        recovery.querySelector(view === "reset" ? "[name=password]" : "[name=email]")?.focus();
+      }
+
+      function closePasswordRecovery() {
+        passwordResetToken = "";
+        const recovery = document.querySelector("[data-password-recovery-shell]");
+        if (recovery) recovery.hidden = true;
+        setAccountDashboardVisible(Boolean(document.querySelector("[data-account-authenticated-shell]")));
       }
 
       function renderLoggedOut(messageText = t("account_load_prompt")) {
@@ -343,6 +410,9 @@ function render_account_page(): void
 	          weak_password: t("weak_password"),
 	          invalid_profile: t("invalid_profile"),
 	          profile_update_failed: t("profile_update_failed"),
+	          password_reset_invalid: t("password_reset_invalid"),
+	          password_reset_failed: t("password_reset_failed"),
+	          password_confirmation_mismatch: t("password_confirmation_mismatch"),
               invalid_deletion_confirmation: t("invalid_deletion_confirmation"),
               legal_consent_required: t("legal_consent_required"),
               legal_policy_unconfigured: t("legal_policy_unconfigured"),
@@ -450,6 +520,64 @@ function render_account_page(): void
 	        } catch (err) {
 	          document.querySelector("[data-account-message]").textContent = `${t("login_denied")}: ${readableError(err)}`;
 	        }
+      });
+
+      document.querySelector("[data-forgot-password-open]")?.addEventListener("click", () => {
+        const loginEmail = document.querySelector("[data-login-form] [name=email]")?.value || "";
+        const recoveryEmail = document.querySelector("[data-forgot-password-form] [name=email]");
+        if (recoveryEmail) recoveryEmail.value = loginEmail;
+        showPasswordRecovery("request");
+      });
+
+      document.querySelectorAll("[data-password-recovery-cancel]").forEach((button) => {
+        button.addEventListener("click", closePasswordRecovery);
+      });
+
+      document.querySelector("[data-forgot-password-form]")?.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        try {
+          await api("/api/auth/forgot-password", {
+            method: "POST",
+            body: JSON.stringify({ email: data.get("email"), lang: LANG }),
+          });
+          event.currentTarget.reset();
+          document.querySelector("[data-account-message]").textContent = t("password_reset_request_sent");
+        } catch (err) {
+          document.querySelector("[data-account-message]").textContent = `${t("password_reset_request_failed")}: ${readableError(err)}`;
+        }
+      });
+
+      document.querySelector("[data-password-reset-form]")?.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        if (data.get("password") !== data.get("password_confirmation")) {
+          document.querySelector("[data-account-message]").textContent = t("password_confirmation_mismatch");
+          return;
+        }
+        try {
+          await api("/api/auth/reset-password", {
+            method: "POST",
+            body: JSON.stringify({
+              token: passwordResetToken,
+              password: data.get("password"),
+              password_confirmation: data.get("password_confirmation"),
+              lang: LANG,
+            }),
+          });
+          event.currentTarget.reset();
+          passwordResetToken = "";
+          if (document.querySelector("[data-account-authenticated-shell]")) {
+            sessionStorage.setItem("nichoir-password-reset-success", "1");
+            window.location.replace(`/account?lang=${encodeURIComponent(LANG)}`);
+            return;
+          }
+          closePasswordRecovery();
+          document.querySelector("[data-account-message]").textContent = t("password_reset_success");
+          document.querySelector("[data-login-form] [name=email]")?.focus();
+        } catch (err) {
+          document.querySelector("[data-account-message]").textContent = `${t("password_reset_failed")}: ${readableError(err)}`;
+        }
       });
 
       document.querySelector("[data-register-form]")?.addEventListener("submit", async (event) => {
@@ -647,7 +775,15 @@ function render_account_page(): void
 	        }
       });
 
-      loadAccount();
+      if (passwordResetToken) {
+        showPasswordRecovery("reset");
+      } else {
+        loadAccount().then(() => {
+          if (passwordResetSuccessPending) {
+            document.querySelector("[data-account-message]").textContent = t("password_reset_success");
+          }
+        });
+      }
       </script>
     ', '/account');
 }

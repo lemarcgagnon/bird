@@ -27,6 +27,9 @@ $pdo->prepare(
      VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)'
 )->execute([$email, password_hash($password, PASSWORD_DEFAULT), 'Auth Security', 20, 'active']);
 $userId = (int) $pdo->lastInsertId();
+$profileResetToken = random_token();
+$pdo->prepare('INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)')
+    ->execute([$userId, token_hash($profileResetToken), sql_utc_datetime(PASSWORD_RESET_TTL)]);
 
 $staleToken = create_session($userId);
 $bearerToken = create_session($userId);
@@ -41,6 +44,7 @@ echo json_encode([
     'stale_token' => $staleToken,
     'bearer_token' => $bearerToken,
     'idle_token' => $idleToken,
+    'profile_reset_token' => $profileResetToken,
     'admin_password' => 'AdminSecurity-2026!',
     'admin_password_hash' => password_hash('AdminSecurity-2026!', PASSWORD_DEFAULT),
 ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . "\n";

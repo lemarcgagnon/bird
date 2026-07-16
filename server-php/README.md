@@ -24,7 +24,8 @@ fichiers lourds.
 - [`public/index.php`](public/index.php) : front controller des pages, API,
   admin et `/stripe/webhook`.
 - `/api/auth/*`, `/api/me`, `/api/profile*` : comptes locaux, activation,
-  sessions cookie et changements d'identité vérifiés.
+  récupération par lien courriel, sessions cookie et changements d'identité
+  vérifiés.
 - `/api/exports/quote|authorize|consume` : contrat de facturation des fichiers
   générés localement.
 - `/api/library/thumbnail|authorize|download` : miniature ou vue PNG STL
@@ -65,6 +66,9 @@ fichiers lourds.
 
 - L'auth locale utilise mots de passe hachés et cookie HttpOnly SameSite afin
   de conserver l'identité sous contrôle du produit sans bearer persistant.
+- Les liens de récupération sont aléatoires, hachés en base, valides 30
+  minutes et utilisables une seule fois; une réussite révoque toutes les
+  sessions client et déclenche un courriel de confirmation.
 - Les changements de courriel restent `pending_email` jusqu'au code reçu afin
   de ne pas transformer une adresse non vérifiée en identité.
 - Les recharges sont indépendantes des abonnements; Atelier et Pro accordent la

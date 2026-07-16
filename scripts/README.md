@@ -19,9 +19,9 @@ CI, sans procédure implicite ni manipulation directe des données.
 
 ## Interface publique
 
-- [`test-all.sh`](test-all.sh) : gate local en 12 étapes, utilisé par la CI.
+- [`test-all.sh`](test-all.sh) : gate local en 13 étapes, utilisé par la CI.
 - `test-auth-security.sh`, `test-stripe-plan-credits.sh`,
-  `test-library-preview-security.sh`, `test-security-controls.sh`,
+  `test-credit-accounting.sh`, `test-library-preview-security.sh`, `test-security-controls.sh`,
   `test-retention-cleanup.sh`, `test-schema-release.sh` et
   `test-accessibility-mobile.sh` : contrats ciblés.
 - [`test-cpanel-artifact-http.sh`](test-cpanel-artifact-http.sh) : artefact,
@@ -40,6 +40,8 @@ CI, sans procédure implicite ni manipulation directe des données.
 ## Fichiers repères
 
 - [`mesh-smoke.mjs`](mesh-smoke.mjs) : topologie et exports WASM.
+- [`test-credit-accounting.sh`](test-credit-accounting.sh) : total, réservations,
+  utilisable, annulation et consommation des crédits sur API réelle.
 - [`test-all.sh`](test-all.sh) : ordre officiel des contrôles locaux.
 - [`../.github/workflows/release-gates.yml`](../.github/workflows/release-gates.yml)
   : consommation CI de ces commandes.

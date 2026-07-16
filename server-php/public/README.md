@@ -20,6 +20,8 @@ données, migrations et originaux restent privés.
 
 - [`index.php`](index.php) : pages `/`, `/pricing`, `/library`, `/account`,
   `/terms`, `/legal`, admin configurable, API `/api/*` et `/stripe/webhook`.
+- `/api/apps` publie le registre autorisé et ses coûts; `/api/exports/quote`,
+  `/authorize`, `/cancel` et `/consume` appliquent le portefeuille global.
 - `POST /api/auth/forgot-password` et `POST /api/auth/reset-password` : demande
   générique puis consommation atomique du lien de récupération client.
 - `/api/health` : `env`, état DB, driver et marqueur de schéma.
@@ -60,6 +62,8 @@ données, migrations et originaux restent privés.
   limiter les informations partagées, en complément de l'auth/CSRF.
 - La page `/account` applique `no-store` et `no-referrer`; le jeton reçu dans le
   fragment URL est retiré de l'historique avant toute autre interaction.
+- Les routes d'export refusent les `app_id`/`product_code` hors registre et
+  sérialisent réservation, annulation et débit avec le verrou utilisateur.
 
 ## Avant de modifier
 

@@ -22,6 +22,24 @@ function render_account_page(): void
     $topUpDisabled = $billingOffers['credits']['configured'] ? '' : ' disabled aria-disabled="true"';
     $atelierDisabled = $billingOffers['atelier']['configured'] ? '' : ' disabled aria-disabled="true"';
     $proDisabled = $billingOffers['pro']['configured'] ? '' : ' disabled aria-disabled="true"';
+    $appChoices = '';
+    foreach (export_app_catalog(db()) as $app) {
+        $entryPath = rtrim((string) ($app['entry_path'] ?? ''), '/') . '/index.html?lang=' . rawurlencode($lang);
+        $costs = array_values(array_filter(array_map(
+            static fn (array $product): ?int => ($product['billable'] ?? false) ? (int) ($product['credit_cost'] ?? 0) : null,
+            is_array($app['products'] ?? null) ? $app['products'] : []
+        ), static fn (?int $cost): bool => $cost !== null));
+        $costSummary = $costs
+            ? min($costs) . '–' . max($costs) . ' ' . page_t('credits', $lang)
+            : page_t('none', $lang);
+        $appChoices .= '<article class="panel app-choice" data-app-choice="' . h((string) $app['app_id']) . '">'
+            . '<p class="eyebrow"><code>' . h((string) $app['app_id']) . '</code></p>'
+            . '<h2>' . h((string) $app['name']) . '</h2>'
+            . '<p>' . h((string) $app['description']) . '</p>'
+            . '<p class="control-note">' . h($costSummary) . '</p>'
+            . '<a class="button-link" href="' . h($entryPath) . '">' . h(page_t('open_app', $lang)) . '</a>'
+            . '</article>';
+    }
     $clientI18n = json_encode([
         'not_connected' => page_t('not_connected', $lang),
         'none' => page_t('none', $lang),
@@ -164,7 +182,9 @@ function render_account_page(): void
 	      <section class="panel account-panel" data-account-summary>
 	        <div class="stat"><span>' . h(page_t('status', $lang)) . '</span><strong data-account-state>' . h(page_t('not_connected', $lang)) . '</strong></div>
 	        <div class="stat"><span>' . h(page_t('email', $lang)) . '</span><strong data-account-email>-</strong></div>
-	        <div class="stat"><span>' . h(page_t('credits', $lang)) . '</span><strong data-account-credits>0</strong></div>
+	        <div class="stat"><span>' . h(page_t('credits_total', $lang)) . '</span><strong data-account-credits-total>0</strong></div>
+	        <div class="stat"><span>' . h(page_t('credits_reserved', $lang)) . '</span><strong data-account-credits-reserved>0</strong></div>
+	        <div class="stat"><span>' . h(page_t('credits_available', $lang)) . '</span><strong data-account-credits-available>0</strong></div>
 	        <div class="stat"><span>' . h(page_t('subscription', $lang)) . '</span><strong data-account-plan>' . h(page_t('none', $lang)) . '</strong></div>
 	      </section>
 	      <div data-account-authenticated-shell>
@@ -285,7 +305,7 @@ function render_account_page(): void
       </section>
 
 	      <section class="tab-panel grid" id="account-app" data-tab-panel role="tabpanel" aria-labelledby="tab-account-app" hidden>
-	        <article><h2>' . h(page_t('app', $lang)) . '</h2><p>' . h(page_t('app_exports_body', $lang)) . '</p></article>
+	        ' . $appChoices . '
 	        <article><h2>' . h(page_t('master_server', $lang)) . '</h2><p>' . h(page_t('master_server_body', $lang)) . '</p></article>
 	        <article><h2>Stripe</h2><p>' . h(page_t('stripe_webhook_body', $lang)) . '</p></article>
 	      </section>
@@ -380,7 +400,9 @@ function render_account_page(): void
         selectedTicket = null;
         setText("[data-account-state]", t("not_connected"));
         setText("[data-account-email]", "-");
-        setText("[data-account-credits]", "0");
+        setText("[data-account-credits-total]", "0");
+        setText("[data-account-credits-reserved]", "0");
+        setText("[data-account-credits-available]", "0");
         setText("[data-account-plan]", t("none"));
         document.querySelector("[data-profile-form]")?.reset();
         const emailVerificationForm = document.querySelector("[data-email-verification-form]");
@@ -431,7 +453,9 @@ function render_account_page(): void
           setAccountDashboardVisible(true);
           setText("[data-account-state]", account.user.status || "active");
           setText("[data-account-email]", account.user.email);
-          setText("[data-account-credits]", account.user.credits);
+          setText("[data-account-credits-total]", account.user.credits_total ?? account.user.credits ?? 0);
+          setText("[data-account-credits-reserved]", account.user.credits_reserved ?? 0);
+          setText("[data-account-credits-available]", account.user.credits_available ?? account.user.credits_usable ?? account.user.credits ?? 0);
           setText("[data-account-plan]", account.user.subscription_status);
           document.querySelector("[data-profile-form] [name=display_name]").value = account.user.display_name || "";
           document.querySelector("[data-profile-form] [name=email]").value = account.user.pending_email || account.user.email || "";
@@ -773,6 +797,15 @@ function render_account_page(): void
 	        } catch (err) {
 	          document.querySelector("[data-account-message]").textContent = `${t("status_denied")}: ${err.message || err}`;
 	        }
+	      });
+
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible" && document.querySelector("[data-account-authenticated-shell]")) {
+          loadAccount();
+        }
+      });
+      window.addEventListener("pageshow", (event) => {
+        if (event.persisted && document.querySelector("[data-account-authenticated-shell]")) loadAccount();
       });
 
       if (passwordResetToken) {

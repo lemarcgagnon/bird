@@ -685,6 +685,27 @@ input[type="range"] {
   letter-spacing: 0.6px;
 }
 
+[data-credit-cost] {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 2px 7px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+[data-credit-cost] + strong {
+  margin-left: 0 !important;
+}
+
+.primary-action [data-credit-cost] {
+  border-color: color-mix(in srgb, currentColor 45%, transparent);
+  color: currentColor;
+}
+
 .action-buttons {
   align-items: stretch;
 }

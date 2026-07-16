@@ -32,6 +32,9 @@ explicites.
 - [`dependency-provenance.md`](dependency-provenance.md) : provenance Three.js.
 - [`password-recovery-security-audit.md`](password-recovery-security-audit.md) :
   modèle de menace, contrôles et preuves du parcours de récupération client.
+- [`credit-accounting-remediation-plan.md`](credit-accounting-remediation-plan.md) :
+  invariants et phases anti-dérive pour fiabiliser grants, réservations, débits
+  et affichage du portefeuille de crédits.
 - `refactoring-*.md` : plan, contrat de non-régression, smoke, journal et reprise.
 - [`hig-ux-audit-2026-06-23.md`](hig-ux-audit-2026-06-23.md) : audit UX/HIG de
   référence.

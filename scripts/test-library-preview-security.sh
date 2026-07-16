@@ -163,6 +163,12 @@ STATUS="$(curl --silent --show-error \
   --write-out '%{http_code}' \
   "$BASE_URL/api/library/authorize")"
 assert_status 200 "$STATUS" "Authorized library purchase"
+php -r '
+  $payload = json_decode(file_get_contents($argv[1]), true);
+  if ((int) ($payload["credits_total"] ?? -1) !== 10) exit(1);
+  if ((int) ($payload["credits_reserved"] ?? -1) !== 3) exit(2);
+  if ((int) ($payload["credits_available"] ?? -1) !== 7) exit(3);
+' "$TMP_ROOT/body"
 DOWNLOAD_URL="$(php -r '$data = json_decode(file_get_contents($argv[1]), true); echo $data["download_url"] ?? "";' "$TMP_ROOT/body")"
 if [ -z "$DOWNLOAD_URL" ]; then
   echo "Authorized library purchase returned no download URL." >&2
@@ -193,7 +199,9 @@ STATUS="$(curl --silent --show-error --cookie "$TMP_ROOT/cookies" --output "$TMP
 assert_status 200 "$STATUS" "Account balance after download"
 php -r '
   $payload = json_decode(file_get_contents($argv[1]), true);
-  if ((int) ($payload["user"]["credits"] ?? -1) !== 7) exit(1);
+  if ((int) ($payload["user"]["credits_total"] ?? -1) !== 7) exit(1);
+  if ((int) ($payload["user"]["credits_reserved"] ?? -1) !== 0) exit(2);
+  if ((int) ($payload["user"]["credits_available"] ?? -1) !== 7) exit(3);
 ' "$TMP_ROOT/body"
 
 if rg -n 'stl-original-preview|app_original_url|/api/library/stl-preview' \
@@ -209,3 +217,4 @@ echo "- public preview uses PNG only"
 echo "- public/account geometry endpoints return 403"
 echo "- admin original and sampled previews remain available"
 echo "- authorized original download debits 3 credits and is one-shot"
+echo "- library authorization reserves the shared wallet until download"

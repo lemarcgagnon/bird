@@ -41,10 +41,16 @@ $pdo->prepare('INSERT INTO app_logs (created_at, level, channel, event_code, mes
 $pdo->prepare('INSERT INTO audit_logs (created_at, action) VALUES (?, ?)')->execute([$old, 'old_audit']);
 $pdo->prepare('INSERT INTO stripe_events (event_id, type, status, payload, created_at) VALUES (?, ?, ?, ?, ?)')
     ->execute(['evt_retention_test', 'test.event', 'processed', '{"secret":"discard"}', $old]);
+$pdo->prepare(
+    'INSERT INTO export_authorizations
+        (user_id, app_id, product_code, export_type, export_fingerprint, credit_cost, auth_token_hash, status, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+)->execute([$userId, 'nichoir', 'house_stl', 'stl', '', 3, hash('sha256', 'cancelled-retention'), 'cancelled', $old]);
 
 $result = retention_cleanup($pdo);
 retention_test_assert(($result['sessions_deleted'] ?? 0) === 1, 'Old session was not deleted.');
 retention_test_assert(($result['verification_secrets_cleared'] ?? 0) === 1, 'Expired verification secret was not cleared.');
+retention_test_assert(($result['export_authorizations_deleted'] ?? 0) === 1, 'Old cancelled export reservation was not deleted.');
 retention_test_assert(($result['rate_limits_deleted'] ?? 0) === 1, 'Old rate limit was not deleted.');
 retention_test_assert(($result['app_logs_deleted'] ?? 0) === 1, 'Old app log was not deleted.');
 retention_test_assert(($result['audit_logs_deleted'] ?? 0) === 1, 'Old audit log was not deleted.');

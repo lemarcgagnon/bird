@@ -11,141 +11,90 @@ const EXPORT_TYPE_DEFAULT_COSTS = [
     'stl' => 3,
     'zip' => 5,
 ];
-const EXPORT_PRODUCTS = [
-    'house_stl' => [
-        'name' => 'House STL',
-        'export_type' => 'stl',
-        'credit_cost' => 3,
-        'billable' => true,
-        'admin_only' => false,
-        'entitlement_policy' => 'model_fingerprint',
-    ],
-    'door_stl' => [
-        'name' => 'Door STL',
-        'export_type' => 'stl',
-        'credit_cost' => 3,
-        'billable' => true,
-        'admin_only' => false,
-        'entitlement_policy' => 'model_fingerprint',
-    ],
-    'female_wall_receiver_stl' => [
-        'name' => 'Female wall receiver STL',
-        'export_type' => 'stl',
-        'credit_cost' => 3,
-        'billable' => true,
-        'admin_only' => false,
-        'entitlement_policy' => 'model_fingerprint',
-    ],
-    'panels_zip' => [
-        'name' => 'Panel ZIP',
-        'export_type' => 'zip',
-        'credit_cost' => 5,
-        'billable' => true,
-        'admin_only' => false,
-        'entitlement_policy' => 'model_fingerprint',
-    ],
-    'plan_svg' => [
-        'name' => 'Cut plan SVG',
-        'export_type' => 'svg',
-        'credit_cost' => 1,
-        'billable' => true,
-        'admin_only' => false,
-        'entitlement_policy' => 'model_fingerprint',
-    ],
-    'plan_png' => [
-        'name' => 'Cut plan PNG',
-        'export_type' => 'png',
-        'credit_cost' => 1,
-        'billable' => true,
-        'admin_only' => false,
-        'entitlement_policy' => 'model_fingerprint',
-    ],
-    'explosion_png' => [
-        'name' => 'Exploded assembly PNG',
-        'export_type' => 'png',
-        'credit_cost' => 1,
-        'billable' => true,
-        'admin_only' => false,
-        'entitlement_policy' => 'model_fingerprint',
-    ],
-    'plan_pdf' => [
-        'name' => 'Cut plan PDF',
-        'export_type' => 'pdf',
-        'credit_cost' => 2,
-        'billable' => true,
-        'admin_only' => false,
-        'entitlement_policy' => 'model_fingerprint',
-    ],
-    'calculations_pdf' => [
-        'name' => 'Calculations PDF',
-        'export_type' => 'pdf',
-        'credit_cost' => 2,
-        'billable' => true,
-        'admin_only' => false,
-        'entitlement_policy' => 'model_fingerprint',
-    ],
-];
+
+// Commercial identity is always (app_id, product_code). Add a future WASM app
+// here with its own stable id, entry point and closed product catalog.
 const EXPORT_APPS = [
     'nichoir' => [
         'name' => 'Nichoir',
         'entry_path' => '/app/',
         'description' => 'Calculateur maison d oiseau Rust/WASM.',
+        'products' => [
+            'house_stl' => [
+                'name' => 'House STL',
+                'export_type' => 'stl',
+                'credit_cost' => 3,
+                'billable' => true,
+                'admin_only' => false,
+                'entitlement_policy' => 'model_fingerprint',
+            ],
+            'door_stl' => [
+                'name' => 'Door STL',
+                'export_type' => 'stl',
+                'credit_cost' => 3,
+                'billable' => true,
+                'admin_only' => false,
+                'entitlement_policy' => 'model_fingerprint',
+            ],
+            'female_wall_receiver_stl' => [
+                'name' => 'Female wall receiver STL',
+                'export_type' => 'stl',
+                'credit_cost' => 3,
+                'billable' => true,
+                'admin_only' => false,
+                'entitlement_policy' => 'model_fingerprint',
+            ],
+            'panels_zip' => [
+                'name' => 'Panel ZIP',
+                'export_type' => 'zip',
+                'credit_cost' => 5,
+                'billable' => true,
+                'admin_only' => false,
+                'entitlement_policy' => 'model_fingerprint',
+            ],
+            'plan_svg' => [
+                'name' => 'Cut plan SVG',
+                'export_type' => 'svg',
+                'credit_cost' => 1,
+                'billable' => true,
+                'admin_only' => false,
+                'entitlement_policy' => 'model_fingerprint',
+            ],
+            'plan_png' => [
+                'name' => 'Cut plan PNG',
+                'export_type' => 'png',
+                'credit_cost' => 1,
+                'billable' => true,
+                'admin_only' => false,
+                'entitlement_policy' => 'model_fingerprint',
+            ],
+            'explosion_png' => [
+                'name' => 'Exploded assembly PNG',
+                'export_type' => 'png',
+                'credit_cost' => 1,
+                'billable' => true,
+                'admin_only' => false,
+                'entitlement_policy' => 'model_fingerprint',
+            ],
+            'plan_pdf' => [
+                'name' => 'Cut plan PDF',
+                'export_type' => 'pdf',
+                'credit_cost' => 2,
+                'billable' => true,
+                'admin_only' => false,
+                'entitlement_policy' => 'model_fingerprint',
+            ],
+            'calculations_pdf' => [
+                'name' => 'Calculations PDF',
+                'export_type' => 'pdf',
+                'credit_cost' => 2,
+                'billable' => true,
+                'admin_only' => false,
+                'entitlement_policy' => 'model_fingerprint',
+            ],
+        ],
     ],
 ];
-
-function export_product_catalog_definition(): array
-{
-    return EXPORT_PRODUCTS;
-}
-
-function export_product(string $productCode): ?array
-{
-    $productCode = strtolower(trim($productCode));
-    return EXPORT_PRODUCTS[$productCode] ?? null;
-}
-
-function normalize_export_product_code(mixed $value = null, mixed $legacyType = null): ?string
-{
-    $productCode = strtolower(trim((string) ($value ?? '')));
-    if ($productCode !== '') {
-        if (!preg_match('/^[a-z0-9_-]{1,80}$/', $productCode)) {
-            return null;
-        }
-        return array_key_exists($productCode, EXPORT_PRODUCTS) ? $productCode : null;
-    }
-
-    $type = strtolower(trim((string) ($legacyType ?? '')));
-    return match ($type) {
-        'stl' => 'house_stl',
-        'zip' => 'panels_zip',
-        'svg' => 'plan_svg',
-        'png' => 'plan_png',
-        'pdf' => 'plan_pdf',
-        default => null,
-    };
-}
-
-function credit_policy_settings(PDO $pdo): array
-{
-    return [
-        'export_cost' => max(1, (int) setting_get($pdo, 'export_credit_cost', '3')),
-        'partial_bonus_enabled' => setting_get($pdo, 'partial_credit_bonus_enabled', '1') === '1',
-    ];
-}
-
-function export_type_default_credit_cost(string $type): ?int
-{
-    $type = strtolower(trim($type));
-    return EXPORT_TYPE_DEFAULT_COSTS[$type] ?? null;
-}
-
-function export_product_catalog_credit_cost(array $product): int
-{
-    if (!(bool) ($product['billable'] ?? false)) {
-        return 0;
-    }
-    return max(0, (int) ($product['credit_cost'] ?? export_type_default_credit_cost((string) ($product['export_type'] ?? '')) ?? 0));
-}
 
 function normalize_export_app_id(mixed $value = null): ?string
 {
@@ -159,22 +108,126 @@ function normalize_export_app_id(mixed $value = null): ?string
     return array_key_exists($appId, EXPORT_APPS) ? $appId : null;
 }
 
+function export_app(string $appId): ?array
+{
+    $appId = normalize_export_app_id($appId) ?? '';
+    return $appId !== '' ? (EXPORT_APPS[$appId] ?? null) : null;
+}
+
+function export_product_catalog_definition(string $appId = DEFAULT_EXPORT_APP_ID): array
+{
+    $app = export_app($appId);
+    $products = $app['products'] ?? [];
+    return is_array($products) ? $products : [];
+}
+
+function export_product(string $appId, string $productCode): ?array
+{
+    $productCode = strtolower(trim($productCode));
+    $products = export_product_catalog_definition($appId);
+    return $products[$productCode] ?? null;
+}
+
+function normalize_export_product_code(
+    mixed $value = null,
+    mixed $legacyType = null,
+    string $appId = DEFAULT_EXPORT_APP_ID
+): ?string {
+    if (normalize_export_app_id($appId) === null) {
+        return null;
+    }
+    $productCode = strtolower(trim((string) ($value ?? '')));
+    if ($productCode !== '') {
+        if (!preg_match('/^[a-z0-9_-]{1,80}$/', $productCode)) {
+            return null;
+        }
+        return export_product($appId, $productCode) !== null ? $productCode : null;
+    }
+
+    $type = strtolower(trim((string) ($legacyType ?? '')));
+    $legacyProduct = match ($type) {
+        'stl' => 'house_stl',
+        'zip' => 'panels_zip',
+        'svg' => 'plan_svg',
+        'png' => 'plan_png',
+        'pdf' => 'plan_pdf',
+        default => '',
+    };
+    return $legacyProduct !== '' && export_product($appId, $legacyProduct) !== null
+        ? $legacyProduct
+        : null;
+}
+
+function credit_policy_settings(PDO $pdo): array
+{
+    return [
+        'partial_bonus_enabled' => setting_get($pdo, 'partial_credit_bonus_enabled', '1') === '1',
+    ];
+}
+
+function export_type_default_credit_cost(string $type): ?int
+{
+    $type = strtolower(trim($type));
+    return EXPORT_TYPE_DEFAULT_COSTS[$type] ?? null;
+}
+
+function export_product_default_credit_cost(array $product): int
+{
+    if (!(bool) ($product['billable'] ?? false)) {
+        return 0;
+    }
+    return max(0, (int) ($product['credit_cost']
+        ?? export_type_default_credit_cost((string) ($product['export_type'] ?? ''))
+        ?? 0));
+}
+
+function export_product_cost_setting_key(string $appId, string $productCode): string
+{
+    $appId = normalize_export_app_id($appId) ?? '';
+    $productCode = strtolower(trim($productCode));
+    if ($appId === '' || export_product($appId, $productCode) === null) {
+        throw new InvalidArgumentException('invalid_export_product_cost_key');
+    }
+    return 'export_product_cost_' . $appId . '_' . $productCode;
+}
+
+function export_product_credit_cost(PDO $pdo, string $productCode, string $appId = DEFAULT_EXPORT_APP_ID): ?int
+{
+    $appId = normalize_export_app_id($appId) ?? '';
+    if ($appId === '') {
+        return null;
+    }
+    $product = export_product($appId, $productCode);
+    if ($product === null || (bool) ($product['admin_only'] ?? false)) {
+        return null;
+    }
+    if (!(bool) ($product['billable'] ?? false)) {
+        return 0;
+    }
+    $defaultCost = export_product_default_credit_cost($product);
+    return max(1, (int) setting_get(
+        $pdo,
+        export_product_cost_setting_key($appId, $productCode),
+        (string) $defaultCost
+    ));
+}
+
 function export_app_catalog(PDO $pdo): array
 {
-    $products = [];
-    foreach (EXPORT_PRODUCTS as $productCode => $product) {
-        $products[] = [
-            'product_code' => $productCode,
-            'name' => $product['name'],
-            'export_type' => $product['export_type'],
-            'billable' => (bool) $product['billable'],
-            'admin_only' => (bool) $product['admin_only'],
-            'entitlement_policy' => $product['entitlement_policy'],
-            'credit_cost' => export_product_catalog_credit_cost($product),
-        ];
-    }
     $apps = [];
     foreach (EXPORT_APPS as $appId => $app) {
+        $products = [];
+        foreach (export_product_catalog_definition($appId) as $productCode => $product) {
+            $products[] = [
+                'product_code' => $productCode,
+                'name' => $product['name'],
+                'export_type' => $product['export_type'],
+                'billable' => (bool) $product['billable'],
+                'admin_only' => (bool) $product['admin_only'],
+                'entitlement_policy' => $product['entitlement_policy'],
+                'credit_cost' => export_product_credit_cost($pdo, $productCode, $appId),
+            ];
+        }
         $apps[] = [
             'app_id' => $appId,
             'name' => $app['name'],
@@ -182,7 +235,6 @@ function export_app_catalog(PDO $pdo): array
             'description' => $app['description'],
             'export_types' => EXPORT_TYPES,
             'products' => $products,
-            'default_export_cost' => (int) credit_policy_settings($pdo)['export_cost'],
         ];
     }
     return $apps;
@@ -190,41 +242,102 @@ function export_app_catalog(PDO $pdo): array
 
 function export_credit_cost(PDO $pdo, string $type, string $appId = DEFAULT_EXPORT_APP_ID): ?int
 {
-    if (normalize_export_app_id($appId) === null) {
-        return null;
-    }
+    $appId = normalize_export_app_id($appId) ?? '';
     $type = strtolower(trim($type));
-    if (!in_array($type, EXPORT_TYPES, true)) {
+    if ($appId === '' || !in_array($type, EXPORT_TYPES, true)) {
         return null;
     }
-    return export_type_default_credit_cost($type);
+    foreach (export_product_catalog_definition($appId) as $productCode => $product) {
+        if ((string) ($product['export_type'] ?? '') === $type && !(bool) ($product['admin_only'] ?? false)) {
+            return export_product_credit_cost($pdo, $productCode, $appId);
+        }
+    }
+    return null;
 }
 
-function export_product_credit_cost(PDO $pdo, string $productCode, string $appId = DEFAULT_EXPORT_APP_ID): ?int
+function export_partial_bonus_amount(PDO $pdo, int $availableCredits, int $cost): int
 {
-    if (normalize_export_app_id($appId) === null) {
-        return null;
-    }
-    $product = export_product($productCode);
-    if ($product === null || (bool) ($product['admin_only'] ?? false)) {
-        return null;
-    }
-    if (!(bool) ($product['billable'] ?? false)) {
+    if (!credit_policy_settings($pdo)['partial_bonus_enabled']) {
         return 0;
     }
-    return export_product_catalog_credit_cost($product);
+    if ($availableCredits <= 0 || $availableCredits >= $cost) {
+        return 0;
+    }
+    return $cost - $availableCredits;
 }
 
-function export_partial_bonus_amount(PDO $pdo, int $credits, int $cost): int
+function credit_begin_write_transaction(PDO $pdo): bool
 {
-    $settings = credit_policy_settings($pdo);
-    if (!$settings['partial_bonus_enabled']) {
-        return 0;
+    if ($pdo->inTransaction()) {
+        return false;
     }
-    if ($credits <= 0 || $credits >= $cost) {
-        return 0;
+    // Production MySQL serializes wallet mutations with credit_lock_user().
+    // SQLite remains the disposable local/test driver; concurrent writers are
+    // serialized by SQLite and one conflicting writer fails closed.
+    $pdo->beginTransaction();
+    return true;
+}
+
+function credit_lock_user(PDO $pdo, int $userId): ?array
+{
+    if ($userId <= 0) {
+        return null;
     }
-    return $cost - $credits;
+    $sql = 'SELECT * FROM users WHERE id = ?';
+    if (db_driver_name($pdo) === 'mysql') {
+        $sql .= ' FOR UPDATE';
+    }
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute([$userId]);
+    $user = $stmt->fetch();
+    return is_array($user) ? $user : null;
+}
+
+function credit_wallet_summary(PDO $pdo, int $userId, ?array $user = null): array
+{
+    if ($userId <= 0) {
+        return ['total' => 0, 'reserved' => 0, 'available' => 0, 'usable' => 0];
+    }
+    if ($user === null) {
+        $stmt = $pdo->prepare('SELECT credits FROM users WHERE id = ?');
+        $stmt->execute([$userId]);
+        $total = max(0, (int) $stmt->fetchColumn());
+    } else {
+        $total = max(0, (int) ($user['credits'] ?? 0));
+    }
+    $now = sql_utc_datetime();
+    $exportStmt = $pdo->prepare(
+        "SELECT COALESCE(SUM(credit_cost), 0) FROM export_authorizations
+         WHERE user_id = ? AND status = 'authorized' AND expires_at > ?"
+    );
+    $exportStmt->execute([$userId, $now]);
+    $libraryStmt = $pdo->prepare(
+        "SELECT COALESCE(SUM(credit_cost), 0) FROM library_download_authorizations
+         WHERE user_id = ? AND status = 'authorized' AND expires_at > ?"
+    );
+    $libraryStmt->execute([$userId, $now]);
+    $reserved = max(0, (int) $exportStmt->fetchColumn())
+        + max(0, (int) $libraryStmt->fetchColumn());
+    $available = max(0, $total - $reserved);
+    return [
+        'total' => $total,
+        'reserved' => $reserved,
+        'available' => $available,
+        'usable' => $available,
+    ];
+}
+
+function credit_wallet_response_fields(array $wallet): array
+{
+    return [
+        // Legacy clients read credits as the amount they can spend now.
+        'credits' => (int) ($wallet['available'] ?? 0),
+        'credits_total' => (int) ($wallet['total'] ?? 0),
+        'credits_reserved' => (int) ($wallet['reserved'] ?? 0),
+        'credits_available' => (int) ($wallet['available'] ?? 0),
+        'credits_usable' => (int) ($wallet['usable'] ?? 0),
+        'credit_wallet' => $wallet,
+    ];
 }
 
 function normalize_export_fingerprint(mixed $value): string

@@ -639,8 +639,14 @@ if ($method === 'GET' && $path === '/api/library/download') {
     } else {
         $user = require_user();
         $pdo = db();
-        $pdo->beginTransaction();
+        credit_begin_write_transaction($pdo);
         try {
+            $freshUser = credit_lock_user($pdo, (int) $user['id']);
+            if (!is_array($freshUser) || (string) ($freshUser['status'] ?? 'active') !== 'active') {
+                $pdo->rollBack();
+                json_response(['ok' => false, 'error' => 'account_suspended'], 403);
+                exit;
+            }
             $stmt = $pdo->prepare(
                 'SELECT * FROM library_download_authorizations
                  WHERE auth_token_hash = ? AND user_id = ? AND library_item_id = ? AND status = ? AND expires_at > ?'
@@ -657,14 +663,6 @@ if ($method === 'GET' && $path === '/api/library/download') {
             if ($claim->rowCount() !== 1) {
                 $pdo->rollBack();
                 json_response(['ok' => false, 'error' => 'invalid_authorization'], 409);
-                exit;
-            }
-            $freshUserStmt = $pdo->prepare('SELECT * FROM users WHERE id = ?');
-            $freshUserStmt->execute([(int) $user['id']]);
-            $freshUser = $freshUserStmt->fetch();
-            if (!is_array($freshUser) || (string) ($freshUser['status'] ?? 'active') !== 'active') {
-                $pdo->rollBack();
-                json_response(['ok' => false, 'error' => 'account_suspended'], 403);
                 exit;
             }
             $cost = (int) $auth['credit_cost'];
@@ -717,12 +715,12 @@ if ($method === 'POST' && $path === '/api/exports/quote') {
         json_response(['ok' => false, 'error' => 'invalid_app_id'], 400);
         exit;
     }
-    $productCode = normalize_export_product_code($data['product_code'] ?? null, $data['export_type'] ?? null);
+    $productCode = normalize_export_product_code($data['product_code'] ?? null, $data['export_type'] ?? null, $appId);
     if ($productCode === null) {
         json_response(['ok' => false, 'error' => 'invalid_product_code'], 400);
         exit;
     }
-    $product = export_product($productCode);
+    $product = export_product($appId, $productCode);
     $type = (string) $product['export_type'];
     $fingerprint = normalize_export_fingerprint($data['export_fingerprint'] ?? '');
     $baseCost = export_product_credit_cost(db(), $productCode, $appId);
@@ -753,12 +751,14 @@ if ($method === 'POST' && $path === '/api/exports/quote') {
         json_response(['ok' => false, 'error' => 'account_suspended'], 403);
         exit;
     }
-    $credits = (int) $user['credits'];
+    $wallet = credit_wallet_summary(db(), (int) $user['id'], $user);
+    $credits = (int) $wallet['available'];
     $cost = export_effective_credit_cost(db(), (int) $user['id'], $appId, $productCode, $baseCost, $fingerprint);
     $previouslyPurchased = $fingerprint !== '' && $baseCost > 0 && $cost === 0;
     $bonusCredits = export_partial_bonus_amount(db(), $credits, $cost);
     if ($credits + $bonusCredits < $cost) {
-        json_response(['ok' => false, 'error' => 'insufficient_credits', 'credits' => $credits, 'cost' => $cost], 402);
+        json_response(['ok' => false, 'error' => 'insufficient_credits', 'cost' => $cost]
+            + credit_wallet_response_fields($wallet), 402);
         exit;
     }
     json_response([
@@ -766,12 +766,11 @@ if ($method === 'POST' && $path === '/api/exports/quote') {
         'app_id' => $appId,
         'product_code' => $productCode,
         'export_type' => $type,
-        'credits' => $credits,
         'cost' => $cost,
         'base_cost' => $baseCost,
         'bonus_credits' => $bonusCredits,
         'previously_purchased' => $previouslyPurchased,
-    ]);
+    ] + credit_wallet_response_fields($wallet));
     exit;
 }
 
@@ -1500,12 +1499,12 @@ if ($method === 'POST' && $path === '/api/exports/authorize') {
         json_response(['ok' => false, 'error' => 'invalid_app_id'], 400);
         exit;
     }
-    $productCode = normalize_export_product_code($data['product_code'] ?? null, $data['export_type'] ?? null);
+    $productCode = normalize_export_product_code($data['product_code'] ?? null, $data['export_type'] ?? null, $appId);
     if ($productCode === null) {
         json_response(['ok' => false, 'error' => 'invalid_product_code'], 400);
         exit;
     }
-    $product = export_product($productCode);
+    $product = export_product($appId, $productCode);
     $type = (string) $product['export_type'];
     $fingerprint = normalize_export_fingerprint($data['export_fingerprint'] ?? '');
     $baseCost = export_product_credit_cost(db(), $productCode, $appId);
@@ -1547,25 +1546,104 @@ if ($method === 'POST' && $path === '/api/exports/authorize') {
     }
 
     $user = require_user();
-    api_rate_limit_or_exit(db(), 'export_authorize', 'user:' . (int) $user['id'], 30, 60, (int) $user['id']);
-    if (($user['status'] ?? 'active') !== 'active') {
-        json_response(['ok' => false, 'error' => 'account_suspended'], 403);
+    $pdo = db();
+    api_rate_limit_or_exit($pdo, 'export_authorize', 'user:' . (int) $user['id'], 30, 60, (int) $user['id']);
+    credit_begin_write_transaction($pdo);
+    try {
+        $freshUser = credit_lock_user($pdo, (int) $user['id']);
+        if (!is_array($freshUser) || ($freshUser['status'] ?? 'active') !== 'active') {
+            $pdo->rollBack();
+            json_response(['ok' => false, 'error' => 'account_suspended'], 403);
+            exit;
+        }
+        $cost = export_effective_credit_cost($pdo, (int) $user['id'], $appId, $productCode, $baseCost, $fingerprint);
+        $previouslyPurchased = $fingerprint !== '' && $baseCost > 0 && $cost === 0;
+        $walletBefore = credit_wallet_summary($pdo, (int) $user['id'], $freshUser);
+        $bonusCredits = export_partial_bonus_amount($pdo, (int) $walletBefore['available'], $cost);
+        if ((int) $walletBefore['available'] + $bonusCredits < $cost) {
+            $pdo->rollBack();
+            json_response(['ok' => false, 'error' => 'insufficient_credits', 'cost' => $cost]
+                + credit_wallet_response_fields($walletBefore), 402);
+            exit;
+        }
+
+        $authToken = random_token();
+        $expires = sql_utc_datetime('+10 minutes');
+        $stmt = $pdo->prepare('INSERT INTO export_authorizations (user_id, app_id, product_code, export_type, export_fingerprint, credit_cost, auth_token_hash, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+        $stmt->execute([(int) $user['id'], $appId, $productCode, $type, $fingerprint, $cost, token_hash($authToken), $expires]);
+        $walletAfter = credit_wallet_summary($pdo, (int) $user['id'], $freshUser);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        app_log($pdo, 'error', 'api', 'export_authorize_failed', 'Autorisation export refusee', [
+            'app_id' => $appId,
+            'product_code' => $productCode,
+            'error' => $e->getMessage(),
+        ], (int) $user['id'], 500);
+        json_response(['ok' => false, 'error' => 'authorize_failed'], 500);
         exit;
     }
-    $cost = export_effective_credit_cost(db(), (int) $user['id'], $appId, $productCode, $baseCost, $fingerprint);
-    $previouslyPurchased = $fingerprint !== '' && $baseCost > 0 && $cost === 0;
-    $bonusCredits = export_partial_bonus_amount(db(), (int) $user['credits'], $cost);
-    if ((int) $user['credits'] + $bonusCredits < $cost) {
-        json_response(['ok' => false, 'error' => 'insufficient_credits', 'credits' => (int) $user['credits'], 'cost' => $cost], 402);
+    app_log(db(), 'info', 'api', 'export_authorized', 'Export autorise', ['app_id' => $appId, 'product_code' => $productCode, 'export_type' => $type, 'cost' => $cost, 'base_cost' => $baseCost, 'bonus_credits' => $bonusCredits, 'previously_purchased' => $previouslyPurchased], (int) $user['id']);
+    json_response(['ok' => true, 'authorization' => $authToken, 'app_id' => $appId, 'product_code' => $productCode, 'export_type' => $type, 'cost' => $cost, 'base_cost' => $baseCost, 'bonus_credits' => $bonusCredits, 'previously_purchased' => $previouslyPurchased, 'expires_at' => $expires]
+        + credit_wallet_response_fields($walletAfter));
+    exit;
+}
+
+if ($method === 'POST' && $path === '/api/exports/cancel') {
+    $data = read_json_body();
+    require_fields($data, ['authorization']);
+    $appId = normalize_export_app_id($data['app_id'] ?? null);
+    if ($appId === null) {
+        json_response(['ok' => false, 'error' => 'invalid_app_id'], 400);
+        exit;
+    }
+    $authorizationHash = token_hash((string) $data['authorization']);
+
+    if (admin_logged_in()) {
+        app_secure_session_start();
+        $authorizations = $_SESSION['nichoir_admin_export_authorizations'] ?? [];
+        $auth = is_array($authorizations) ? ($authorizations[$authorizationHash] ?? null) : null;
+        if (!is_array($auth) || ($auth['app_id'] ?? '') !== $appId) {
+            json_response(['ok' => false, 'error' => 'invalid_authorization'], 400);
+            exit;
+        }
+        unset($_SESSION['nichoir_admin_export_authorizations'][$authorizationHash]);
+        json_response(['ok' => true, 'admin' => true, 'cancelled' => true, 'app_id' => $appId]);
         exit;
     }
 
-    $authToken = random_token();
-    $expires = sql_utc_datetime('+10 minutes');
-    $stmt = db()->prepare('INSERT INTO export_authorizations (user_id, app_id, product_code, export_type, export_fingerprint, credit_cost, auth_token_hash, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-    $stmt->execute([(int) $user['id'], $appId, $productCode, $type, $fingerprint, $cost, token_hash($authToken), $expires]);
-    app_log(db(), 'info', 'api', 'export_authorized', 'Export autorise', ['app_id' => $appId, 'product_code' => $productCode, 'export_type' => $type, 'cost' => $cost, 'base_cost' => $baseCost, 'bonus_credits' => $bonusCredits, 'previously_purchased' => $previouslyPurchased], (int) $user['id']);
-    json_response(['ok' => true, 'authorization' => $authToken, 'app_id' => $appId, 'product_code' => $productCode, 'export_type' => $type, 'cost' => $cost, 'base_cost' => $baseCost, 'bonus_credits' => $bonusCredits, 'previously_purchased' => $previouslyPurchased, 'expires_at' => $expires]);
+    $user = require_user();
+    $pdo = db();
+    api_rate_limit_or_exit($pdo, 'export_cancel', 'user:' . (int) $user['id'], 60, 60, (int) $user['id']);
+    credit_begin_write_transaction($pdo);
+    try {
+        $freshUser = credit_lock_user($pdo, (int) $user['id']);
+        if (!is_array($freshUser)) {
+            throw new RuntimeException('export_cancel_user_missing');
+        }
+        $cancel = $pdo->prepare(
+            "UPDATE export_authorizations SET status = 'cancelled'
+             WHERE auth_token_hash = ? AND user_id = ? AND app_id = ? AND status = 'authorized'"
+        );
+        $cancel->execute([$authorizationHash, (int) $user['id'], $appId]);
+        if ($cancel->rowCount() !== 1) {
+            $pdo->rollBack();
+            json_response(['ok' => false, 'error' => 'invalid_authorization'], 409);
+            exit;
+        }
+        $wallet = credit_wallet_summary($pdo, (int) $user['id'], $freshUser);
+        $pdo->commit();
+        app_log($pdo, 'info', 'api', 'export_cancelled', 'Reservation export annulee', ['app_id' => $appId], (int) $user['id']);
+        json_response(['ok' => true, 'cancelled' => true, 'app_id' => $appId, 'user' => public_user($freshUser, $pdo)]
+            + credit_wallet_response_fields($wallet));
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        json_response(['ok' => false, 'error' => 'cancel_failed'], 500);
+    }
     exit;
 }
 
@@ -1590,8 +1668,8 @@ if ($method === 'POST' && $path === '/api/exports/consume') {
             exit;
         }
         unset($_SESSION['nichoir_admin_export_authorizations'][$hash]);
-        $authProductCode = normalize_export_product_code($auth['product_code'] ?? null, $auth['export_type'] ?? null) ?? 'house_stl';
-        $authProduct = export_product($authProductCode);
+        $authProductCode = normalize_export_product_code($auth['product_code'] ?? null, $auth['export_type'] ?? null, $appId) ?? 'house_stl';
+        $authProduct = export_product($appId, $authProductCode);
         $authType = (string) ($authProduct['export_type'] ?? (string) ($auth['export_type'] ?? ''));
         app_log(db(), 'info', 'api', 'admin_export_consumed', 'Export admin consomme sans debit', ['app_id' => $appId, 'product_code' => $authProductCode, 'export_type' => $authType, 'cost' => 0], null);
         json_response([
@@ -1609,8 +1687,14 @@ if ($method === 'POST' && $path === '/api/exports/consume') {
     $user = require_user();
     $pdo = db();
     api_rate_limit_or_exit($pdo, 'export_consume', 'user:' . (int) $user['id'], 60, 60, (int) $user['id']);
-    $pdo->beginTransaction();
+    credit_begin_write_transaction($pdo);
     try {
+        $freshUser = credit_lock_user($pdo, (int) $user['id']);
+        if (!is_array($freshUser) || ($freshUser['status'] ?? 'active') !== 'active') {
+            $pdo->rollBack();
+            json_response(['ok' => false, 'error' => 'account_suspended'], 403);
+            exit;
+        }
         $stmt = $pdo->prepare('SELECT * FROM export_authorizations WHERE auth_token_hash = ? AND user_id = ? AND app_id = ? AND status = ? AND expires_at > ?');
         $stmt->execute([token_hash((string) $data['authorization']), (int) $user['id'], $appId, 'authorized', sql_utc_datetime()]);
         $auth = $stmt->fetch();
@@ -1626,17 +1710,9 @@ if ($method === 'POST' && $path === '/api/exports/consume') {
             json_response(['ok' => false, 'error' => 'invalid_authorization'], 409);
             exit;
         }
-        $freshUserStmt = $pdo->prepare('SELECT * FROM users WHERE id = ?');
-        $freshUserStmt->execute([(int) $user['id']]);
-        $freshUser = $freshUserStmt->fetch();
-        if (!is_array($freshUser) || ($freshUser['status'] ?? 'active') !== 'active') {
-            $pdo->rollBack();
-            json_response(['ok' => false, 'error' => 'account_suspended'], 403);
-            exit;
-        }
         $fingerprint = normalize_export_fingerprint($auth['export_fingerprint'] ?? '');
-        $authProductCode = normalize_export_product_code($auth['product_code'] ?? null, $auth['export_type'] ?? null) ?? 'house_stl';
-        $authProduct = export_product($authProductCode);
+        $authProductCode = normalize_export_product_code($auth['product_code'] ?? null, $auth['export_type'] ?? null, $appId) ?? 'house_stl';
+        $authProduct = export_product($appId, $authProductCode);
         $authType = (string) ($authProduct['export_type'] ?? strtolower(trim((string) $auth['export_type'])));
         $authorizedCost = (int) $auth['credit_cost'];
         $cost = export_effective_credit_cost($pdo, (int) $user['id'], $appId, $authProductCode, $authorizedCost, $fingerprint);
@@ -1675,9 +1751,13 @@ if ($method === 'POST' && $path === '/api/exports/consume') {
         $freshStmt = $pdo->prepare('SELECT * FROM users WHERE id = ?');
         $freshStmt->execute([(int) $user['id']]);
         $fresh = $freshStmt->fetch();
-        json_response(['ok' => true, 'user' => public_user($fresh), 'app_id' => $appId, 'product_code' => $authProductCode, 'export_type' => $authType, 'cost' => $cost, 'bonus_credits' => $bonusCredits, 'previously_purchased' => $previouslyPurchased]);
+        $wallet = credit_wallet_summary($pdo, (int) $user['id'], $fresh);
+        json_response(['ok' => true, 'user' => public_user($fresh, $pdo), 'app_id' => $appId, 'product_code' => $authProductCode, 'export_type' => $authType, 'cost' => $cost, 'bonus_credits' => $bonusCredits, 'previously_purchased' => $previouslyPurchased]
+            + credit_wallet_response_fields($wallet));
     } catch (Throwable $e) {
-        $pdo->rollBack();
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         json_response(['ok' => false, 'error' => 'consume_failed'], 500);
     }
     exit;

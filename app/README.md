@@ -25,8 +25,8 @@ sans envoyer les maillages lourds au backend.
 - `?lang=fr|en` : langue de l'atelier et des liens PHP.
 - `?php_base=...` : override d'API accepté seulement sur localhost pour les
   tests split-origin.
-- `app_id=nichoir` + `product_code` + empreinte de modèle : contrat envoyé à
-  `/api/exports/quote`, `/authorize` et `/consume`.
+- `data-app-id=nichoir` + `product_code` + empreinte de modèle : identité stable
+  envoyée à `/api/exports/quote`, `/authorize`, `/cancel` et `/consume`.
 - Hooks `data-*` produits par Rust : interface DOM que `app.js` lie sans la
   reconstruire.
 - `data-viewer-controls` : palette 3D toujours ouverte; sa poignée
@@ -81,6 +81,10 @@ sans envoyer les maillages lourds au backend.
   montrer la forme sans livrer l'original payant ni une géométrie exploitable.
 - Garder PHP autoritaire pour la facturation afin de ne jamais faire confiance
   à un coût ou un solde côté client.
+- Charger les produits/coûts depuis `/api/apps`; chaque autre client WASM porte
+  son propre `data-app-id` enregistré côté PHP et partage le portefeuille.
+- Consommer l'autorisation avant `download()`; l'annuler si la génération ou la
+  validation locale échoue afin de libérer immédiatement la réservation.
 - Servir Three.js localement afin de garantir le packaging hors CDN et la CSP.
 - Limiter les STL importés à 100 Mio/1 000 000 triangles, les exports binaires
   à 100 Mio et les ZIP à 50 Mio; ces plafonds protègent l'onglet même si le
@@ -98,7 +102,7 @@ sans envoyer les maillages lourds au backend.
 
 ## Interdits
 
-- Ne jamais contourner `quote → authorize → generate → consume` pour un produit
+- Ne jamais contourner `quote → authorize → generate → consume → download` pour un produit
   facturable.
 - Ne pas réintroduire `nichoir-auth-token`, un token dans `localStorage` ou une
   URL d'original de bibliothèque.

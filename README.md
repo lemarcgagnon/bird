@@ -64,7 +64,7 @@ les README locaux documentent leurs enfants exhaustivement.
 ├── tests/                            # Contrats PHP déterministes et doubles de services
 │   └── support/                      # Faux SMTP, routeurs de test et données isolées
 ├── scripts/                          # Tests, build cPanel, release, backup et staging
-│   ├── test-all.sh                   # Orchestrateur local des 12 gates
+│   ├── test-all.sh                   # Orchestrateur local des 13 gates
 │   ├── mesh-smoke.mjs                # Topologie et exports du WASM généré
 │   ├── build-cpanel-artifact.sh      # Copie allowlistée public/privé
 │   ├── release-check.sh              # Tests, artefact et sommes SHA-256
@@ -111,10 +111,10 @@ produit depuis [`wasm/src/lib.rs`](wasm/src/lib.rs). Rust possède la géométri
 les calculs, le HTML dense de l'atelier et les exports; JavaScript possède
 l'orchestration navigateur, la scène 3D et les appels API.
 
-Pour un téléchargement facturable, le client demande à PHP un devis et une
-autorisation courte, génère le fichier localement, puis consomme
-l'autorisation. PHP reste l'autorité sur l'identité, les soldes, les coûts et
-les entitlements; la géométrie lourde n'est pas envoyée au backend.
+Pour un téléchargement facturable, le client réserve des crédits auprès de PHP,
+génère le fichier localement, consomme l'autorisation puis déclenche le
+téléchargement. Le portefeuille est global à toutes les apps WASM; PHP possède
+le registre `(app_id, product_code)`, les coûts et les entitlements.
 
 Les STL importés restent dans le navigateur : le Web Worker calcule les LOD du
 viewer et l'application conserve les octets complets pour l'export WASM. Les
@@ -157,9 +157,9 @@ refuse docs, tests, Rust, installateur, secrets et données runtime.
 
 - Production : `NICHOIR_ENV=production`, MySQL/MariaDB, schéma courant et aucun
   DDL pendant une requête HTTP.
-- PHP décide coûts, soldes, entitlements et débits. Les quantités Atelier, Pro
-  et achat indépendant viennent des réglages admin dans `app_settings`.
-- Le flux reste `quote → authorize → generate → consume`, coût zéro admin
+- PHP décide coûts, réservations, entitlements et débits. Les quantités des
+  forfaits et les coûts par app/produit viennent des réglages `app_settings`.
+- Le flux reste `quote → authorize → generate → consume → download`, coût zéro admin
   compris; une miniature publique n'expose jamais le STL original/échantillonné.
 - Three.js reste local; une migration appliquée n'est jamais réécrite.
 - Un jeton de récupération est haché, expirant, à usage unique et absent des
@@ -189,12 +189,12 @@ refuse docs, tests, Rust, installateur, secrets et données runtime.
 
 - Entrypoints : [`server-php/public/index.php`](server-php/public/index.php),
   [`app/app.js`](app/app.js), [`wasm/src/lib.rs`](wasm/src/lib.rs).
-- Exports : [`server-php/src/credits.php`](server-php/src/credits.php); quantités
+- Apps/exports : [`server-php/src/credits.php`](server-php/src/credits.php); quantités
   d'offres : [`server-php/src/stripe.php`](server-php/src/stripe.php) + `app_settings`.
 - Schéma : [`server-php/migrations/`](server-php/migrations/) et miroir MySQL
   dans [`server-php/src/db.php`](server-php/src/db.php).
 - Release : [`scripts/test-all.sh`](scripts/test-all.sh),
   [`scripts/build-cpanel-artifact.sh`](scripts/build-cpanel-artifact.sh),
   [`docs/release-operations.md`](docs/release-operations.md).
-- Lancement : [`docs/launch-readiness-plan.md`](docs/launch-readiness-plan.md);
+- Lancement : [`docs/launch-readiness-plan.md`](docs/launch-readiness-plan.md); crédits : [`docs/credit-accounting-remediation-plan.md`](docs/credit-accounting-remediation-plan.md);
   récupération : [`docs/password-recovery-security-audit.md`](docs/password-recovery-security-audit.md).

@@ -26,8 +26,9 @@ fichiers lourds.
 - `/api/auth/*`, `/api/me`, `/api/profile*` : comptes locaux, activation,
   récupération par lien courriel, sessions cookie et changements d'identité
   vérifiés.
-- `/api/exports/quote|authorize|consume` : contrat de facturation des fichiers
-  générés localement.
+- `/api/apps` : registre fermé des apps WASM, produits et coûts administrés.
+- `/api/exports/quote|authorize|cancel|consume` : devis, réservation globale,
+  libération et débit des fichiers générés localement.
 - `/api/library/thumbnail|authorize|download` : miniature ou vue PNG STL
   allowlistée (`iso`, `front`, `top`, `side`) et téléchargement privé
   atomiquement débité.
@@ -58,6 +59,7 @@ fichiers lourds.
   la racine.
 - Auth/identité : `scripts/test-auth-security.sh`.
 - Crédits Stripe simulés : `scripts/test-stripe-plan-credits.sh`.
+- Portefeuille et exports : `scripts/test-credit-accounting.sh`.
 - Bibliothèque privée : `scripts/test-library-preview-security.sh`.
 - Schéma MySQL : `scripts/test-mysql-schema.sh` avec variables explicites de
   base jetable.
@@ -74,6 +76,10 @@ fichiers lourds.
 - Les recharges sont indépendantes des abonnements; Atelier et Pro accordent la
   quantité admin après chaque facture payée unique afin d'éviter les doubles
   crédits de webhooks chevauchants.
+- Le portefeuille appartient au compte et couvre toutes les apps enregistrées;
+  les coûts et entitlements restent isolés par `(app_id, product_code)`.
+- Une autorisation client réserve le montant utilisable sans débiter; annuler,
+  expirer ou consommer libère la réservation, et seul consume écrit le débit.
 - Les aperçus STL publics sont des PNG multi-angles rendus et mis en cache côté
   serveur afin d'améliorer la lecture de la forme sans exposer l'original ou
   des coordonnées de maillage réutilisables.

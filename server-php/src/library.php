@@ -513,27 +513,42 @@ function library_admin_archive(PDO $pdo, int $itemId): array
 function library_create_authorization(PDO $pdo, array $user, array $item): array
 {
     $cost = max(1, (int) $item['cost']);
-    if ((string) ($user['status'] ?? 'active') !== 'active') {
-        return ['ok' => false, 'error' => 'account_suspended', 'status' => 403];
+    credit_begin_write_transaction($pdo);
+    try {
+        $freshUser = credit_lock_user($pdo, (int) $user['id']);
+        if (!is_array($freshUser) || (string) ($freshUser['status'] ?? 'active') !== 'active') {
+            $pdo->rollBack();
+            return ['ok' => false, 'error' => 'account_suspended', 'status' => 403];
+        }
+        $walletBefore = credit_wallet_summary($pdo, (int) $user['id'], $freshUser);
+        if ((int) $walletBefore['available'] < $cost) {
+            $pdo->rollBack();
+            return ['ok' => false, 'error' => 'insufficient_credits', 'cost' => $cost, 'status' => 402]
+                + credit_wallet_response_fields($walletBefore);
+        }
+        $authToken = random_token();
+        $expires = sql_utc_datetime('+10 minutes');
+        $stmt = $pdo->prepare(
+            'INSERT INTO library_download_authorizations (user_id, library_item_id, credit_cost, auth_token_hash, expires_at, ip_hash, user_agent)
+             VALUES (?, ?, ?, ?, ?, ?, ?)'
+        );
+        $stmt->execute([
+            (int) $user['id'],
+            (int) $item['id'],
+            $cost,
+            token_hash($authToken),
+            $expires,
+            function_exists('log_client_ip_hash') ? (log_client_ip_hash() ?? '') : '',
+            substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255),
+        ]);
+        $walletAfter = credit_wallet_summary($pdo, (int) $user['id'], $freshUser);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
     }
-    if ((int) $user['credits'] < $cost) {
-        return ['ok' => false, 'error' => 'insufficient_credits', 'credits' => (int) $user['credits'], 'cost' => $cost, 'status' => 402];
-    }
-    $authToken = random_token();
-    $expires = sql_utc_datetime('+10 minutes');
-    $stmt = $pdo->prepare(
-        'INSERT INTO library_download_authorizations (user_id, library_item_id, credit_cost, auth_token_hash, expires_at, ip_hash, user_agent)
-         VALUES (?, ?, ?, ?, ?, ?, ?)'
-    );
-    $stmt->execute([
-        (int) $user['id'],
-        (int) $item['id'],
-        $cost,
-        token_hash($authToken),
-        $expires,
-        function_exists('log_client_ip_hash') ? (log_client_ip_hash() ?? '') : '',
-        substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255),
-    ]);
 
     return [
         'ok' => true,
@@ -541,7 +556,8 @@ function library_create_authorization(PDO $pdo, array $user, array $item): array
         'item_id' => (int) $item['id'],
         'cost' => $cost,
         'expires_at' => $expires,
-    ];
+        'user' => public_user($freshUser, $pdo),
+    ] + credit_wallet_response_fields($walletAfter);
 }
 
 function library_create_admin_authorization(array $item): array

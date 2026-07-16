@@ -184,9 +184,12 @@ function render_pricing_page(): void
     $creditPolicy = credit_policy_settings($pdo);
     $offers = stripe_offer_catalog($pdo);
     $catalogCosts = [];
-    foreach (export_product_catalog_definition() as $product) {
+    foreach (export_product_catalog_definition(DEFAULT_EXPORT_APP_ID) as $productCode => $product) {
         if ((bool) ($product['billable'] ?? false) && !(bool) ($product['admin_only'] ?? false)) {
-            $catalogCosts[] = export_product_catalog_credit_cost($product);
+            $cost = export_product_credit_cost($pdo, (string) $productCode, DEFAULT_EXPORT_APP_ID);
+            if ($cost !== null) {
+                $catalogCosts[] = $cost;
+            }
         }
     }
     $minimumCost = $catalogCosts ? min($catalogCosts) : 0;

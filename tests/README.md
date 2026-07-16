@@ -26,6 +26,8 @@ reproductibles sans toucher une base ou un service réel.
 ## Fichiers repères
 
 - [`stripe-plan-credits.php`](stripe-plan-credits.php) : grants et idempotence.
+- [`credit-accounting.php`](credit-accounting.php) : portefeuille global,
+  réservations multi-app, expiration et coûts par application/produit.
 - [`security-controls.php`](security-controls.php) et
   [`retention-cleanup.php`](retention-cleanup.php) : hardening et cycle de vie.
 - [`schema-release.php`](schema-release.php) et

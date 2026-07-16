@@ -618,17 +618,31 @@ function render_stripe_settings_panel(PDO $pdo): string
 function render_credit_policy_settings_panel(PDO $pdo): string
 {
     $settings = credit_policy_settings($pdo);
+    $costFields = '';
+    foreach (EXPORT_APPS as $appId => $app) {
+        $fields = '';
+        foreach (export_product_catalog_definition((string) $appId) as $productCode => $product) {
+            if (!(bool) ($product['billable'] ?? false) || (bool) ($product['admin_only'] ?? false)) {
+                continue;
+            }
+            $cost = export_product_credit_cost($pdo, (string) $productCode, (string) $appId);
+            $fields .= '<label><span>' . h((string) $product['name']) . ' <code>' . h((string) $productCode) . '</code></span>'
+                . '<input type="number" name="export_product_costs[' . h((string) $appId) . '][' . h((string) $productCode) . ']" min="1" max="1000000" step="1" value="' . (int) $cost . '" required></label>';
+        }
+        $costFields .= '<fieldset class="admin-credit-products"><legend>' . h((string) $app['name'])
+            . ' <code>' . h((string) $appId) . '</code></legend>' . $fields . '</fieldset>';
+    }
 
     return '
       <section class="panel">
         <h2>Politique credits</h2>
-        <p>Controle le cout d un telechargement premium et le bonus automatique pour les soldes partiels.</p>
+        <p>Controle le cout de chaque produit par application et le bonus automatique pour les soldes partiels. Le portefeuille utilisateur reste commun a toutes les applications.</p>
         <form class="admin-credit-policy-form" method="post" action="' . h(admin_base_path()) . '">
           ' . admin_csrf_input() . '
           <input type="hidden" name="action" value="update_credit_policy_settings">
-          <label><span>Credits consommes par telechargement</span><input type="number" name="export_credit_cost" min="1" step="1" value="' . (int) $settings['export_cost'] . '"></label>
+          ' . $costFields . '
           <label class="checkbox-label"><input type="checkbox" name="partial_credit_bonus_enabled" value="1"' . ($settings['partial_bonus_enabled'] ? ' checked' : '') . '> Bonus automatique si le client a un solde partiel positif inferieur au cout</label>
-          <p class="control-note">Exemple actuel: cout 3. Un client avec 1 credit recoit 2 credits bonus, puis le telechargement debite 3 credits. Le ledger garde les deux mouvements.</p>
+          <p class="control-note">Une autorisation reserve son cout dans le portefeuille global. Le debit et le bonus eventuel sont inscrits au ledger seulement a la consommation.</p>
           <button type="submit">Enregistrer politique credits</button>
         </form>
       </section>
@@ -1230,6 +1244,9 @@ function admin_notice_message(string $notice): string
         'stripe_prix_requis' => 'Ajoute au moins un Price ID avant d activer Stripe.',
         'stripe_prix_abonnement_duplique' => 'Atelier et Pro doivent utiliser des Price IDs Stripe differents.',
         'stripe_credits_invalides' => 'Quantites de credits invalides. Chaque offre configuree doit accorder entre 1 et ' . STRIPE_MAX_CREDIT_QUANTITY . ' credits.',
+        'credits_couts_invalides' => 'Couts de produits invalides. Chaque produit facturable doit utiliser un entier entre 1 et 1000000 credits.',
+        'credits_regles' => 'Couts par application/produit et politique de bonus mis a jour.',
+        'credits_reserves' => 'Solde refuse: il ne peut pas descendre sous les credits reserves par des autorisations actives.',
         'library_updated' => 'Fichier librairie mis a jour.',
         'library_update_error' => 'Mise a jour du fichier librairie refusee.',
         'library_item_invalid' => 'Fichier librairie invalide.',

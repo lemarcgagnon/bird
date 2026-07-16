@@ -129,6 +129,8 @@ function stripe_processed_event_code(string $type, array $result): string
     }
     return match ($type) {
         'checkout.session.completed' => 'payment_succeeded',
+        'checkout.session.async_payment_succeeded' => 'payment_succeeded',
+        'checkout.session.async_payment_failed' => 'payment_failed',
         'customer.subscription.created' => 'subscription_created',
         'customer.subscription.updated' => 'subscription_updated',
         'customer.subscription.deleted' => 'subscription_cancelled',
@@ -528,7 +530,8 @@ function stripe_apply_checkout_completed(PDO $pdo, int $userId, array $object): 
     $credits = stripe_int($metadata, 'credits');
     $creditsGranted = 0;
     $isCreditTopUp = $subscriptionId === '' && ($offer === 'credits' || $plan === 'credits');
-    if ($isCreditTopUp && $credits > 0) {
+    $paymentStatus = strtolower(stripe_text($object, 'payment_status', 'unpaid'));
+    if ($isCreditTopUp && $credits > 0 && $paymentStatus === 'paid') {
         $reference = stripe_text($object, 'id', 'stripe_checkout');
         if (stripe_grant_credits_once($pdo, $userId, $credits, 'checkout', $reference, 'credits', 'stripe_checkout')) {
             $creditsGranted = $credits;
@@ -580,9 +583,14 @@ function stripe_process_event(PDO $pdo, string $type, array $object): array
     }
     $userId = (int) $user['id'];
 
-    if ($type === 'checkout.session.completed') {
+    if (in_array($type, ['checkout.session.completed', 'checkout.session.async_payment_succeeded'], true)) {
         $creditsGranted = stripe_apply_checkout_completed($pdo, $userId, $object);
         return ['status' => 'processed', 'user_id' => $userId, 'credits_granted' => $creditsGranted];
+    }
+
+    if ($type === 'checkout.session.async_payment_failed') {
+        stripe_record_payment($pdo, $userId, $object);
+        return ['status' => 'processed', 'user_id' => $userId, 'credits_granted' => 0];
     }
 
     if (in_array($type, ['customer.subscription.created', 'customer.subscription.updated', 'customer.subscription.deleted'], true)) {

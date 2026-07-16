@@ -48,5 +48,37 @@ security_test_assert(is_string($stlWorker) && str_contains($stlWorker, 'position
 security_test_assert(str_contains($stlWorker, 'simplifySurface'), 'STL worker must preserve surfaces when creating a LOD.');
 security_test_assert(!str_contains($stlWorker, 'sampledTriangleIndices'), 'STL LOD must not create holes by selecting isolated triangles.');
 security_test_assert(str_contains($appJs, 'paramsJsonWithFullStlSources'), 'Full STL geometry must remain available to local exports.');
+$binaryStart = strpos($appJs, 'async function exportBinaryAuthorized');
+$textStart = strpos($appJs, 'async function exportTextAuthorized');
+$plainBinaryStart = strpos($appJs, 'function exportBinary(', ($textStart === false ? 0 : $textStart));
+security_test_assert($binaryStart !== false && $textStart !== false && $plainBinaryStart !== false, 'Authorized export helpers are missing.');
+$binaryAuthorized = substr($appJs, $binaryStart, $textStart - $binaryStart);
+$textAuthorized = substr($appJs, $textStart, $plainBinaryStart - $textStart);
+$binaryConsume = strpos($binaryAuthorized, 'await consumeExport');
+$binaryDownload = strpos($binaryAuthorized, 'download(bytes');
+$textConsume = strpos($textAuthorized, 'await consumeExport');
+$textDownload = strpos($textAuthorized, 'download(String(text)');
+security_test_assert(
+    $binaryConsume !== false && $binaryDownload !== false && $binaryConsume < $binaryDownload,
+    'Binary files must not be released before credit consumption succeeds.'
+);
+security_test_assert(
+    $textConsume !== false && $textDownload !== false && $textConsume < $textDownload,
+    'Text/PDF files must not be released before credit consumption succeeds.'
+);
+security_test_assert(
+    str_contains($binaryAuthorized, 'const authorizedCost')
+        && str_contains($binaryAuthorized, 'cost: consumed?.cost ?? authorizedCost')
+        && !str_contains($binaryAuthorized, 'cost: auth.cost'),
+    'Binary export status must retain its cost after clearing the authorization token.'
+);
+security_test_assert(
+    str_contains($textAuthorized, 'const authorizedCost')
+        && str_contains($textAuthorized, 'cost: consumed?.cost ?? authorizedCost')
+        && !str_contains($textAuthorized, 'cost: auth.cost'),
+    'Text export status must retain its cost after clearing the authorization token.'
+);
+security_test_assert(str_contains($appJs, '/api/exports/cancel'), 'Failed local generation must release its credit reservation.');
+security_test_assert(!str_contains($appJs, 'runAuthorizedExport'), 'Billable producers must not download inside an opaque pre-consume callback.');
 
 echo "Static security controls: PASS\n";

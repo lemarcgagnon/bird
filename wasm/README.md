@@ -20,6 +20,8 @@ en conservant la fabrication dans le navigateur.
 ## Interface publique
 
 - `render_app_html(input)` : shell/contrôles consommés par `app/app.js`.
+- Hooks `data-product-code`/`data-credit-cost` : emplacements de présentation
+  hydratés par JavaScript depuis le catalogue PHP, sans prix compilé dans Rust.
 - `scene_meshes_json(input)` : scène de prévisualisation Three.js.
 - `compute_summary`, `compute_stats`, `compute_cut_layout` et
   `plan_preview_svg` : calculs et plan.
@@ -55,6 +57,8 @@ en conservant la fabrication dans le navigateur.
 
 - Rust possède le shell structurel afin d'éviter deux propriétaires DOM entre
   Rust et JavaScript.
+- Rust expose l'identité du produit dans le DOM, tandis que PHP reste la seule
+  source du coût et JavaScript ne fait qu'afficher la valeur reçue.
 - Les pièces ZIP et décors survivants doivent être watertight afin de ne pas
   livrer silencieusement un STL cassé.
 - La scène peut échantillonner un décor STL à 60 000 triangles; cette limite

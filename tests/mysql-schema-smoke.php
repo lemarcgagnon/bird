@@ -45,6 +45,23 @@ try {
     $row = $session->fetch();
     mysql_smoke_assert(is_array($row) && (int) $row['user_id'] === $userId, 'MySQL session write/read failed.');
     mysql_smoke_assert(trim((string) $row['last_seen_at']) !== '', 'MySQL session activity timestamp is empty.');
+    $lockedUser = credit_lock_user($pdo, $userId);
+    mysql_smoke_assert(is_array($lockedUser), 'MySQL wallet user lock failed.');
+    $future = sql_utc_datetime('+10 minutes');
+    $pdo->prepare(
+        'INSERT INTO export_authorizations
+            (user_id, app_id, product_code, export_type, export_fingerprint, credit_cost, auth_token_hash, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    )->execute([$userId, 'nichoir', 'house_stl', 'stl', '', 3, hash('sha256', 'mysql-nichoir'), $future]);
+    $pdo->prepare(
+        'INSERT INTO export_authorizations
+            (user_id, app_id, product_code, export_type, export_fingerprint, credit_cost, auth_token_hash, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    )->execute([$userId, 'future_wasm', 'shared_product', 'stl', '', 1, hash('sha256', 'mysql-future'), $future]);
+    $wallet = credit_wallet_summary($pdo, $userId, $lockedUser);
+    mysql_smoke_assert($wallet['total'] === 5, 'MySQL wallet total is incorrect.');
+    mysql_smoke_assert($wallet['reserved'] === 4, 'MySQL wallet must aggregate reservations across apps.');
+    mysql_smoke_assert($wallet['available'] === 1, 'MySQL wallet available amount is incorrect.');
     $pdo->rollBack();
 } catch (Throwable $e) {
     if ($pdo->inTransaction()) {
@@ -57,3 +74,4 @@ echo "MySQL production-schema smoke: PASS\n";
 echo "- production configuration connected only to MySQL\n";
 echo "- launch-critical tables/columns exist\n";
 echo "- account/session write and rollback succeeded\n";
+echo "- FOR UPDATE wallet lock and cross-app reservations succeeded\n";

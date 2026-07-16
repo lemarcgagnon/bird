@@ -49,7 +49,7 @@ function retention_cleanup(PDO $pdo): array
         'export_authorizations_deleted' => retention_execute(
             $pdo,
             "DELETE FROM export_authorizations
-             WHERE status IN ('authorized', 'processing') AND expires_at < ?",
+             WHERE status IN ('authorized', 'processing', 'cancelled') AND expires_at < ?",
             [$authorizationCutoff]
         ),
         'library_authorizations_deleted' => retention_execute(

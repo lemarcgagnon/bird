@@ -90,9 +90,19 @@ function admin_update_user(PDO $pdo, array $currentUser): void
         redirect_admin($userId, 'profil_invalide');
         return;
     }
-    $delta = $credits - (int) $currentUser['credits'];
-    $pdo->beginTransaction();
+    credit_begin_write_transaction($pdo);
     try {
+        $freshUser = credit_lock_user($pdo, $userId);
+        if (!is_array($freshUser)) {
+            throw new RuntimeException('admin_user_missing');
+        }
+        $wallet = credit_wallet_summary($pdo, $userId, $freshUser);
+        if ($credits < (int) $wallet['reserved']) {
+            $pdo->rollBack();
+            redirect_admin($userId, 'credits_reserves');
+            return;
+        }
+        $delta = $credits - (int) $freshUser['credits'];
         $pdo->prepare(
             "UPDATE users
              SET email = ?,
@@ -105,7 +115,7 @@ function admin_update_user(PDO $pdo, array $currentUser): void
                  email_verification_sent_at = CASE WHEN ? <> 'pending' THEN NULL ELSE email_verification_sent_at END
              WHERE id = ?"
         )->execute([$email, $name, $status, $credits, $status, $status, $status, $status, $userId]);
-        if ($email !== (string) $currentUser['email'] || $status !== (string) $currentUser['status']) {
+        if ($email !== (string) $freshUser['email'] || $status !== (string) $freshUser['status']) {
             invalidate_password_reset_tokens($pdo, $userId);
         }
         if ($delta !== 0) {
@@ -130,7 +140,7 @@ function admin_reset_password(PDO $pdo, array $currentUser): void
         return;
     }
     try {
-        $pdo->beginTransaction();
+        credit_begin_write_transaction($pdo);
         $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?')
             ->execute([password_hash($password, PASSWORD_DEFAULT), $userId]);
         $revokedSessions = revoke_all_account_sessions($pdo, $userId);
@@ -191,9 +201,20 @@ function admin_adjust_credits(PDO $pdo, array $currentUser): void
         redirect_admin($userId, 'delta_zero');
         return;
     }
-    $pdo->beginTransaction();
+    credit_begin_write_transaction($pdo);
     try {
-        $pdo->prepare('UPDATE users SET credits = credits + ? WHERE id = ?')->execute([$delta, $userId]);
+        $freshUser = credit_lock_user($pdo, $userId);
+        if (!is_array($freshUser)) {
+            throw new RuntimeException('admin_user_missing');
+        }
+        $wallet = credit_wallet_summary($pdo, $userId, $freshUser);
+        $targetCredits = (int) $freshUser['credits'] + $delta;
+        if ($targetCredits < 0 || $targetCredits < (int) $wallet['reserved']) {
+            $pdo->rollBack();
+            redirect_admin($userId, 'credits_reserves');
+            return;
+        }
+        $pdo->prepare('UPDATE users SET credits = ? WHERE id = ?')->execute([$targetCredits, $userId]);
         $pdo->prepare('INSERT INTO credit_ledger (user_id, delta, reason, reference) VALUES (?, ?, ?, ?)')
             ->execute([$userId, $delta, 'admin_adjustment', $note]);
         audit_admin_action($pdo, $userId, 'adjust_credits', $delta, $note);
@@ -475,12 +496,53 @@ function admin_update_stripe_settings(PDO $pdo): void
 
 function admin_update_credit_policy_settings(PDO $pdo): void
 {
-    $exportCost = max(1, (int) ($_POST['export_credit_cost'] ?? 3));
     $partialBonusEnabled = isset($_POST['partial_credit_bonus_enabled']) ? '1' : '0';
+    $submittedCosts = $_POST['export_product_costs'] ?? [];
+    if (!is_array($submittedCosts)) {
+        header('Location: ' . admin_redirect_url(['notice' => 'credits_couts_invalides']) . '#admin-settings');
+        return;
+    }
 
-    setting_set($pdo, 'export_credit_cost', (string) $exportCost);
-    setting_set($pdo, 'partial_credit_bonus_enabled', $partialBonusEnabled);
-    audit_admin_action($pdo, null, 'update_credit_policy_settings', $exportCost, $partialBonusEnabled);
+    $costs = [];
+    foreach (EXPORT_APPS as $appId => $_app) {
+        foreach (export_product_catalog_definition((string) $appId) as $productCode => $product) {
+            if (!(bool) ($product['billable'] ?? false) || (bool) ($product['admin_only'] ?? false)) {
+                continue;
+            }
+            $raw = $submittedCosts[$appId][$productCode] ?? null;
+            if (!is_scalar($raw) || !ctype_digit(trim((string) $raw))) {
+                header('Location: ' . admin_redirect_url(['notice' => 'credits_couts_invalides']) . '#admin-settings');
+                return;
+            }
+            $cost = (int) $raw;
+            if ($cost < 1 || $cost > 1000000) {
+                header('Location: ' . admin_redirect_url(['notice' => 'credits_couts_invalides']) . '#admin-settings');
+                return;
+            }
+            $costs[(string) $appId][(string) $productCode] = $cost;
+        }
+    }
+
+    $pdo->beginTransaction();
+    try {
+        foreach ($costs as $appId => $products) {
+            foreach ($products as $productCode => $cost) {
+                setting_set($pdo, export_product_cost_setting_key($appId, $productCode), (string) $cost);
+            }
+        }
+        setting_set($pdo, 'partial_credit_bonus_enabled', $partialBonusEnabled);
+        audit_admin_action($pdo, null, 'update_credit_policy_settings', null, json_encode([
+            'partial_bonus_enabled' => $partialBonusEnabled,
+            'costs' => $costs,
+        ], JSON_UNESCAPED_SLASHES) ?: 'credit_policy_updated');
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        header('Location: ' . admin_redirect_url(['notice' => 'credits_couts_invalides']) . '#admin-settings');
+        return;
+    }
     header('Location: ' . admin_redirect_url(['notice' => 'credits_regles']) . '#admin-settings');
 }
 

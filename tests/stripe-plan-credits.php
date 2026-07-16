@@ -105,6 +105,26 @@ test_same(0, $topUpDuplicate['credits_granted'], 'A repeated Checkout session mu
 test_same(40, test_user_credits($pdo, $userId), 'The top-up balance must be exact');
 test_same(0, (int) $pdo->query('SELECT COUNT(*) FROM subscriptions')->fetchColumn(), 'A top-up must not create a subscription');
 
+$delayedTopUp = $topUp;
+$delayedTopUp['id'] = 'cs_topup_delayed_001';
+$delayedTopUp['payment_status'] = 'unpaid';
+$delayedPending = stripe_process_event($pdo, 'checkout.session.completed', $delayedTopUp);
+test_same(0, $delayedPending['credits_granted'], 'An unpaid Checkout session must not grant credits');
+test_same(40, test_user_credits($pdo, $userId), 'An unpaid Checkout session must leave the balance unchanged');
+$delayedTopUp['payment_status'] = 'paid';
+$delayedSucceeded = stripe_process_event($pdo, 'checkout.session.async_payment_succeeded', $delayedTopUp);
+test_same(40, $delayedSucceeded['credits_granted'], 'A delayed payment must grant credits only after async success');
+$delayedDuplicate = stripe_process_event($pdo, 'checkout.session.async_payment_succeeded', $delayedTopUp);
+test_same(0, $delayedDuplicate['credits_granted'], 'A repeated async success must not grant twice');
+test_same(80, test_user_credits($pdo, $userId), 'The delayed paid top-up balance must be exact');
+
+$failedTopUp = $topUp;
+$failedTopUp['id'] = 'cs_topup_failed_001';
+$failedTopUp['payment_status'] = 'unpaid';
+$failedTopUpResult = stripe_process_event($pdo, 'checkout.session.async_payment_failed', $failedTopUp);
+test_same(0, $failedTopUpResult['credits_granted'], 'A failed delayed payment must not grant credits');
+test_same(80, test_user_credits($pdo, $userId), 'A failed delayed payment must leave the balance unchanged');
+
 $subscriptionCheckout = [
     'id' => 'cs_atelier_001',
     'customer' => 'cus_credit_test',
@@ -122,7 +142,7 @@ $subscriptionCheckout = [
 ];
 $subscriptionResult = stripe_process_event($pdo, 'checkout.session.completed', $subscriptionCheckout);
 test_same(0, $subscriptionResult['credits_granted'], 'Subscription Checkout must wait for its paid invoice');
-test_same(40, test_user_credits($pdo, $userId), 'Subscription Checkout must not change the balance');
+test_same(80, test_user_credits($pdo, $userId), 'Subscription Checkout must not change the balance');
 $subscription = $pdo->query("SELECT plan, status FROM subscriptions WHERE stripe_subscription_id = 'sub_atelier_001'")->fetch();
 test_same('atelier', $subscription['plan'] ?? null, 'Atelier subscription must be stored');
 test_same('active', $subscription['status'] ?? null, 'Checkout must store an active subscription status');
@@ -140,7 +160,7 @@ $invoicePaid = stripe_process_event($pdo, 'invoice.paid', $atelierInvoiceOne);
 test_same(120, $invoicePaid['credits_granted'], 'The first paid Atelier invoice must grant the current plan quantity');
 $invoiceSucceededDuplicate = stripe_process_event($pdo, 'invoice.payment_succeeded', $atelierInvoiceOne);
 test_same(0, $invoiceSucceededDuplicate['credits_granted'], 'The second Stripe success event for one invoice must not double-credit');
-test_same(160, test_user_credits($pdo, $userId), 'The first subscription invoice balance must be exact');
+test_same(200, test_user_credits($pdo, $userId), 'The first subscription invoice balance must be exact');
 
 setting_set($pdo, 'stripe_atelier_credits_quantity', '150');
 $atelierInvoiceTwo = $atelierInvoiceOne;
@@ -148,7 +168,7 @@ $atelierInvoiceTwo['id'] = 'in_atelier_002';
 $atelierInvoiceTwo['payment_intent'] = 'pi_atelier_002';
 $secondInvoice = stripe_process_event($pdo, 'invoice.paid', $atelierInvoiceTwo);
 test_same(150, $secondInvoice['credits_granted'], 'A later invoice must use the latest admin-configured Atelier quantity');
-test_same(310, test_user_credits($pdo, $userId), 'The changed plan quantity must apply only to the later invoice');
+test_same(350, test_user_credits($pdo, $userId), 'The changed plan quantity must apply only to the later invoice');
 
 $failedInvoice = $atelierInvoiceOne;
 $failedInvoice['id'] = 'in_atelier_failed';
@@ -156,7 +176,7 @@ $failedInvoice['status'] = 'open';
 $failedInvoice['amount_paid'] = 0;
 $failed = stripe_process_event($pdo, 'invoice.payment_failed', $failedInvoice);
 test_same(0, $failed['credits_granted'], 'A failed subscription invoice must not grant credits');
-test_same(310, test_user_credits($pdo, $userId), 'A failed invoice must leave the balance unchanged');
+test_same(350, test_user_credits($pdo, $userId), 'A failed invoice must leave the balance unchanged');
 
 $proInvoice = [
     'id' => 'in_pro_001',
@@ -173,12 +193,12 @@ $proInvoice = [
 ];
 $proPaid = stripe_process_event($pdo, 'invoice.paid', $proInvoice);
 test_same(300, $proPaid['credits_granted'], 'A subscription invoice must resolve Pro from its configured Stripe Price ID');
-test_same(610, test_user_credits($pdo, $userId), 'The Pro invoice balance must be exact');
+test_same(650, test_user_credits($pdo, $userId), 'The Pro invoice balance must be exact');
 
 test_same(
-    4,
+    5,
     (int) $pdo->query('SELECT COUNT(*) FROM stripe_credit_grants')->fetchColumn(),
-    'Only the top-up and three successful unique invoices may own grant records'
+    'Only two paid top-ups and three successful unique invoices may own grant records'
 );
 test_same(
     3,
@@ -186,9 +206,9 @@ test_same(
     'Each successful subscription invoice must have one ledger movement'
 );
 test_same(
-    1,
+    2,
     (int) $pdo->query("SELECT COUNT(*) FROM credit_ledger WHERE reason = 'stripe_checkout'")->fetchColumn(),
-    'The top-up must have one ledger movement'
+    'Each paid top-up must have one ledger movement'
 );
 
 setting_set($pdo, 'stripe_price_atelier', 'price_duplicate_test');
@@ -239,6 +259,7 @@ test_same(
 
 echo "Stripe plan credit regression: PASS\n";
 echo "- top-ups credit once and never create subscriptions\n";
+echo "- unpaid and failed delayed payments grant nothing until async success\n";
 echo "- Atelier/Pro credit once per paid invoice\n";
 echo "- duplicate success events and failed invoices cannot add credits\n";
 echo "- later invoices use the latest admin-configured plan quantity\n";

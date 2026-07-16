@@ -27,7 +27,8 @@ l'hébergement cible.
 - `invalidate_password_reset_tokens()` / `revoke_all_account_sessions()` :
   invalidation des preuves de récupération et des sessions après changement
   d'identité.
-- Catalogue de `credits.php` : apps, produits, coûts, formats et entitlements.
+- Registre fermé de `credits.php` : apps, produits, coûts administrables,
+  portefeuille global, réservations et entitlements par app/produit.
 - `page_response()` / `json_response()` : sorties HTML/JSON et headers de
   sécurité.
 - Helpers Stripe et bibliothèque : opérations appelées par le front controller
@@ -69,6 +70,10 @@ l'hébergement cible.
 
 - `credits.php` possède la politique de produits afin d'éviter des coûts
   divergents dans le front controller, JavaScript ou Rust.
+- Un utilisateur partage un portefeuille entre toutes les apps; chaque coût et
+  entitlement reste identifié par le couple stable `(app_id, product_code)`.
+- Une autorisation réserve le crédit utilisable; annulation, expiration ou
+  consommation libèrent la réservation, et seule la consommation débite.
 - Les autorisations client sont en base mais les autorisations admin coût zéro
   restent en session afin de ne pas créer de faux mouvements client.
 - Les scripts PHP inline utilisent un nonce CSP par réponse afin de supprimer

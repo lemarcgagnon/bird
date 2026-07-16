@@ -8518,7 +8518,7 @@ pub fn render_app_html(input: &str) -> String {
       <div class="account-summary">
         <div class="account-balance">
           <span>{account_balance}</span>
-          <strong data-account-balance>0</strong>
+          <strong data-account-total>0</strong>
           <em>{server_source}</em>
         </div>
         <div class="stat-row"><span>{account_state}</span><strong data-account-state>-</strong></div>
@@ -8543,8 +8543,8 @@ pub fn render_app_html(input: &str) -> String {
         </div>
         <div class="download-group">
           <h3>{account_balance}</h3>
-          <div class="stat-row"><span>{available_credits}</span><strong data-account-balance>0</strong></div>
-          <div class="stat-row"><span>{current_export_hold}</span><strong>{short_authorization}</strong></div>
+          <div class="stat-row"><span>{available_credits}</span><strong data-account-available>0</strong></div>
+          <div class="stat-row"><span>{current_export_hold}</span><strong data-account-reserved>0</strong></div>
           <div class="stat-row"><span>{costs}</span><strong>{server_cost_policy}</strong></div>
           <div class="buttons compact-buttons action-buttons">
             <a class="button-like action-tile" data-site-link="/pricing" href="/pricing"><span class="button-glyph" aria-hidden="true">↗</span><span class="button-label">{offers}</span></a>
@@ -8607,7 +8607,6 @@ pub fn render_app_html(input: &str) -> String {
         logout = html_escape(t(lang, "logout")),
         available_credits = html_escape(t(lang, "available_credits")),
         current_export_hold = html_escape(t(lang, "current_export_hold")),
-        short_authorization = html_escape(t(lang, "short_authorization")),
         costs = html_escape(t(lang, "costs")),
         server_validated = html_escape(t(lang, "server_validated")),
         server_cost_policy = html_escape(t(lang, "server_cost_policy")),
@@ -8729,7 +8728,7 @@ pub fn render_app_html(input: &str) -> String {
     );
     let wall_mount_export_button = if p.wall_mount {
         format!(
-            r#"<button data-action="export-wall-mount-receiver">{export_wall_mount_receiver_label}<strong>.STL</strong></button>"#
+            r#"<button data-action="export-wall-mount-receiver" data-product-code="female_wall_receiver_stl">{export_wall_mount_receiver_label}<small data-credit-cost></small><strong>.STL</strong></button>"#
         )
     } else {
         String::new()
@@ -8804,7 +8803,7 @@ pub fn render_app_html(input: &str) -> String {
       <div class="stat-row"><span>{floor_side_cut}</span><strong>{floor_side_cut_value} {unit_label}</strong></div>
       <div class="stat-row"><span>{kerf_label}</span><strong>{kerf_value} {unit_label}</strong></div>
       <div class="buttons calc-actions">
-        <button data-action="download-calcs-pdf" type="button">{calc_pdf_label}</button>
+        <button data-action="download-calcs-pdf" data-product-code="calculations_pdf" type="button">{calc_pdf_label}<small data-credit-cost></small></button>
       </div>
       </div></details>
       <details class="menu-section" open><summary class="menu-section-summary"><h2>{heading_pieces}</h2></summary><div class="menu-section-body">
@@ -8825,19 +8824,19 @@ pub fn render_app_html(input: &str) -> String {
         <div class="download-group primary-downloads model-downloads">
           <h3>{heading_models}{models_info}</h3>
           <div class="buttons compact-buttons action-buttons">
-            <button data-action="export-house">{export_house_label}<strong>.STL</strong></button>
-            <button data-action="export-door">{export_door_label}<strong>.STL</strong></button>
+            <button data-action="export-house" data-product-code="house_stl">{export_house_label}<small data-credit-cost></small><strong>.STL</strong></button>
+            <button data-action="export-door" data-product-code="door_stl">{export_door_label}<small data-credit-cost></small><strong>.STL</strong></button>
             {wall_mount_export_button}
-            <button class="action-tile primary-action" data-action="export-panels">{export_panel_label}<strong>.ZIP</strong></button>
+            <button class="action-tile primary-action" data-action="export-panels" data-product-code="panels_zip">{export_panel_label}<small data-credit-cost></small><strong>.ZIP</strong></button>
           </div>
         </div>
         <div class="download-group primary-downloads">
           <h3>{heading_plans}{plans_info}</h3>
           <div class="buttons compact-buttons action-buttons">
-            <button data-action="export-plan">{export_plan_label}<strong>.SVG</strong></button>
-            <button data-action="download-plan-png" type="button">{export_plan_label}<strong>.PNG</strong></button>
-            <button data-action="download-explosion-png" type="button">{export_explosion_label}<strong>.PNG</strong></button>
-            <button class="action-tile primary-action" data-action="download-plan-pdf" type="button">{export_plan_label}<strong>.PDF</strong></button>
+            <button data-action="export-plan" data-product-code="plan_svg">{export_plan_label}<small data-credit-cost></small><strong>.SVG</strong></button>
+            <button data-action="download-plan-png" data-product-code="plan_png" type="button">{export_plan_label}<small data-credit-cost></small><strong>.PNG</strong></button>
+            <button data-action="download-explosion-png" data-product-code="explosion_png" type="button">{export_explosion_label}<small data-credit-cost></small><strong>.PNG</strong></button>
+            <button class="action-tile primary-action" data-action="download-plan-pdf" data-product-code="plan_pdf" type="button">{export_plan_label}<small data-credit-cost></small><strong>.PDF</strong></button>
           </div>
         </div>
         <div class="download-group diagnostic-downloads" data-admin-only="true" hidden>

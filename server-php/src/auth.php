@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/credits.php';
 require_once __DIR__ . '/response.php';
 
 const SESSION_DAYS = 14;
@@ -277,14 +278,22 @@ function account_session_token(): ?string
     return account_session_cookie_token();
 }
 
-function public_user(array $user): array
+function public_user(array $user, ?PDO $pdo = null): array
 {
+    $pdo ??= db();
+    $wallet = credit_wallet_summary($pdo, (int) $user['id'], $user);
     return [
         'id' => (int) $user['id'],
         'email' => $user['email'],
         'pending_email' => (string) ($user['pending_email'] ?? ''),
         'display_name' => $user['display_name'],
-        'credits' => (int) $user['credits'],
+        // Keep credits as the persisted total for backward compatibility.
+        'credits' => $wallet['total'],
+        'credits_total' => $wallet['total'],
+        'credits_reserved' => $wallet['reserved'],
+        'credits_available' => $wallet['available'],
+        'credits_usable' => $wallet['usable'],
+        'credit_wallet' => $wallet,
         'subscription_status' => $user['subscription_status'],
         'status' => $user['status'] ?? 'active',
         'email_verified' => (($user['status'] ?? 'active') !== 'pending') || ((string) ($user['email_verified_at'] ?? '') !== ''),

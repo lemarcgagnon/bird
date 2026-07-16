@@ -16,7 +16,7 @@ const APP_BUILD_ID = '20260716-movable-view-controls-v2';
 const root = document.getElementById('app');
 const LANG_KEY = 'nichoir-lang';
 const THEME_KEY = 'nichoir-theme';
-const EXPORT_APP_ID = 'nichoir';
+const EXPORT_APP_ID = document.documentElement.dataset.appId || 'nichoir';
 const STL_DEBUG_ENABLED = new URLSearchParams(window.location.search).has('debug_stl');
 
 function isLocalHostname(hostname) {
@@ -124,6 +124,7 @@ const EXPORT_PRODUCTS = {
   plan_pdf: { exportType: 'pdf' },
   calculations_pdf: { exportType: 'pdf' },
 };
+let exportCatalogLoaded = false;
 
 function exportProduct(productCode) {
   return EXPORT_PRODUCTS[productCode] || { exportType: productCode };
@@ -135,6 +136,24 @@ function exportTypeForProduct(productCode) {
 
 function fallbackExportCost(productCode) {
   return EXPORT_COSTS[productCode] ?? EXPORT_COSTS[exportTypeForProduct(productCode)] ?? 0;
+}
+
+async function refreshExportCatalog() {
+  try {
+    const payload = await apiRequest('/api/apps');
+    const app = (payload.apps || []).find((item) => item.app_id === EXPORT_APP_ID);
+    if (!app) throw new Error('export_app_not_registered');
+    (app.products || []).forEach((product) => {
+      const cost = Number(product.credit_cost);
+      if (product.product_code && Number.isFinite(cost) && cost >= 0) {
+        EXPORT_COSTS[product.product_code] = cost;
+      }
+    });
+    exportCatalogLoaded = true;
+    applyExportCostLabels();
+  } catch (err) {
+    console.warn('export catalog refresh failed; UI fallbacks remain active', err);
+  }
 }
 
 const ICON_PATHS = {
@@ -682,6 +701,18 @@ function formatCreditText(value) {
   const count = Number(value) || 0;
   const unit = Math.abs(count) === 1 ? tr('credit_unit_one') : tr('credit_unit_many');
   return `${formatCountText(count)} ${unit}`;
+}
+
+function applyExportCostLabels() {
+  root.querySelectorAll('[data-product-code] [data-credit-cost]').forEach((label) => {
+    const button = label.closest('[data-product-code]');
+    const productCode = button?.dataset.productCode || '';
+    const cost = EXPORT_COSTS[productCode];
+    label.textContent = exportCatalogLoaded && Number.isFinite(Number(cost))
+      ? formatCreditText(Number(cost))
+      : '';
+    label.hidden = !label.textContent;
+  });
 }
 
 function setDocumentLanguage() {
@@ -2542,6 +2573,10 @@ async function authorizeLibraryDownload(itemId) {
     body: JSON.stringify({ item_id: Number(itemId || 0) }),
   });
   if (!payload.download_url) throw new Error('library_download_url_missing');
+  if (payload.user) {
+    accountState = { user: payload.user, loading: false, error: '' };
+    updateAccountDom();
+  } else applyWalletPayload(payload);
   return payload;
 }
 
@@ -2928,9 +2963,29 @@ function subscriptionStatusLabel(status) {
   return tr(`subscription_${String(status).toLowerCase()}`);
 }
 
+function applyWalletPayload(payload) {
+  if (!accountState.user || !payload) return;
+  const wallet = payload.credit_wallet || {};
+  const total = Number(payload.credits_total ?? wallet.total);
+  const reserved = Number(payload.credits_reserved ?? wallet.reserved);
+  const available = Number(payload.credits_available ?? payload.credits_usable ?? wallet.available ?? wallet.usable);
+  accountState.user = {
+    ...accountState.user,
+    ...(Number.isFinite(total) ? { credits: total, credits_total: total } : {}),
+    ...(Number.isFinite(reserved) ? { credits_reserved: reserved } : {}),
+    ...(Number.isFinite(available) ? { credits_available: available, credits_usable: available } : {}),
+  };
+  updateAccountDom();
+}
+
 function updateAccountDom() {
   const user = accountState.user;
-  setAccountText('[data-account-balance]', user ? String(user.credits ?? 0) : '0');
+  const total = user ? Number(user.credits_total ?? user.credits ?? 0) : 0;
+  const reserved = user ? Number(user.credits_reserved ?? 0) : 0;
+  const available = user ? Number(user.credits_available ?? user.credits_usable ?? total) : 0;
+  setAccountText('[data-account-total]', String(total));
+  setAccountText('[data-account-reserved]', String(reserved));
+  setAccountText('[data-account-available]', String(available));
   setAccountText('[data-account-state]', accountStatusLabel());
   setAccountText('[data-account-email-label]', user?.email || '-');
   setAccountText('[data-account-plan]', subscriptionStatusLabel(user?.subscription_status));
@@ -2948,6 +3003,12 @@ function updateAccountDom() {
     renderAccountTickets();
     renderAccountTicketDetail(null);
   }
+}
+
+function accountUsableCredits() {
+  const user = accountState.user;
+  if (!user) return 0;
+  return Number(user.credits_available ?? user.credits_usable ?? user.credits_total ?? user.credits ?? 0);
 }
 
 function renderAccountTickets() {
@@ -3079,10 +3140,12 @@ async function authorizeExport(productCode, filename, exportFingerprintValue = '
     throw new Error('connexion_requise');
   }
   setExportStatus(tr('authorizing_export', { filename }), 'info');
-  return apiRequest('/api/exports/authorize', {
+  const payload = await apiRequest('/api/exports/authorize', {
     method: 'POST',
     body: JSON.stringify(exportAuthorizationBody(productCode, exportFingerprintValue)),
   });
+  applyWalletPayload(payload);
+  return payload;
 }
 
 async function quoteExport(productCode, exportFingerprintValue = '') {
@@ -3107,9 +3170,32 @@ async function consumeExport(authorization) {
   } else if (payload.admin) {
     return payload;
   } else {
-    await refreshAccountState({ silent: true });
+    applyWalletPayload(payload);
   }
   return payload;
+}
+
+async function cancelExport(authorization) {
+  if (!authorization) return null;
+  const payload = await apiRequest('/api/exports/cancel', {
+    method: 'POST',
+    body: JSON.stringify({ app_id: EXPORT_APP_ID, authorization }),
+  });
+  if (payload.user) {
+    accountState = { user: payload.user, loading: false, error: '' };
+    updateAccountDom();
+  } else applyWalletPayload(payload);
+  return payload;
+}
+
+async function cancelExportQuietly(authorization) {
+  if (!authorization) return;
+  try {
+    await cancelExport(authorization);
+  } catch (err) {
+    console.warn('export reservation cancellation failed', err);
+    await refreshAccountState({ silent: true });
+  }
 }
 
 function exportDeniedMessage(err) {
@@ -3147,7 +3233,7 @@ async function authorizeExportWithPrompt(productCode, filename, exportFingerprin
       await openExportGateModal('credits', {
         filename,
         exportType,
-        credits: Number(err?.payload?.credits ?? accountState.user?.credits ?? 0),
+        credits: Number(err?.payload?.credits_available ?? err?.payload?.credits ?? accountUsableCredits()),
         cost: Number(err?.payload?.cost ?? fallbackExportCost(productCode)),
       });
       return null;
@@ -3178,7 +3264,7 @@ async function authorizeExportWithPrompt(productCode, filename, exportFingerprin
       await openExportGateModal('credits', {
         filename,
         exportType,
-        credits: Number(err?.payload?.credits ?? accountState.user?.credits ?? 0),
+        credits: Number(err?.payload?.credits_available ?? err?.payload?.credits ?? accountUsableCredits()),
         cost: Number(err?.payload?.cost ?? quote?.cost ?? fallbackExportCost(productCode)),
       });
       return null;
@@ -3195,23 +3281,28 @@ async function exportBinaryAuthorized(filename, type, productCode, producer, emp
     if (!auth) return false;
     const bytes = toDownloadBytes(await producer());
     if (!bytes || !bytes.byteLength) {
+      await cancelExportQuietly(auth.authorization);
+      auth = null;
       setExportStatus(emptyMessage, 'warn');
       return false;
     }
     const binaryLimit = productCode === 'panels_zip' ? MAX_EXPORT_ZIP_BYTES : MAX_EXPORT_BINARY_BYTES;
     if (bytes.byteLength > binaryLimit) throw new Error('export_size_limit');
-    download(bytes, filename, type);
+    const authorizedCost = auth.cost ?? fallbackExportCost(productCode) ?? '?';
     const consumed = await consumeExport(auth.authorization);
-    const credits = consumed?.user?.credits ?? accountState.user?.credits;
+    auth = null;
+    download(bytes, filename, type);
+    const credits = consumed?.user?.credits_available ?? consumed?.user?.credits_usable ?? accountUsableCredits();
     const suffix = Number.isFinite(credits) ? ` ${tr('remaining_credits', { count: formatCountText(credits) })}` : '';
     setExportStatus(tr('file_created_bytes', {
       filename,
       size: formatCountText(bytes.byteLength),
-      cost: auth.cost ?? fallbackExportCost(productCode) ?? '?',
+      cost: consumed?.cost ?? authorizedCost,
       suffix,
     }), 'ok');
     return true;
   } catch (err) {
+    if (auth?.authorization) await cancelExportQuietly(auth.authorization);
     console.error(err);
     setExportStatus(exportDeniedMessage(err), 'error');
     return false;
@@ -3219,42 +3310,33 @@ async function exportBinaryAuthorized(filename, type, productCode, producer, emp
 }
 
 async function exportTextAuthorized(filename, type, productCode, producer, emptyMessage, options = {}) {
+  let auth = null;
   try {
     const exportFingerprintValue = options.exportFingerprint ? await options.exportFingerprint : '';
-    const auth = await authorizeExportWithPrompt(productCode, filename, exportFingerprintValue);
+    auth = await authorizeExportWithPrompt(productCode, filename, exportFingerprintValue);
     if (!auth) return false;
-    const text = producer();
+    const text = await producer();
     if (!text || !String(text).length) {
+      await cancelExportQuietly(auth.authorization);
+      auth = null;
       setExportStatus(emptyMessage, 'warn');
       return false;
     }
-    download(String(text), filename, type);
+    const authorizedCost = auth.cost ?? fallbackExportCost(productCode) ?? '?';
     const consumed = await consumeExport(auth.authorization);
-    const credits = consumed?.user?.credits ?? accountState.user?.credits;
+    auth = null;
+    download(String(text), filename, type);
+    const credits = consumed?.user?.credits_available ?? consumed?.user?.credits_usable ?? accountUsableCredits();
     const suffix = Number.isFinite(credits) ? ` ${tr('remaining_credits', { count: formatCountText(credits) })}` : '';
     setExportStatus(tr('file_created_chars', {
       filename,
       size: formatCountText(String(text).length),
-      cost: auth.cost ?? fallbackExportCost(productCode) ?? '?',
+      cost: consumed?.cost ?? authorizedCost,
       suffix,
     }), 'ok');
     return true;
   } catch (err) {
-    console.error(err);
-    setExportStatus(exportDeniedMessage(err), 'error');
-    return false;
-  }
-}
-
-async function runAuthorizedExport(productCode, filename, producer, options = {}) {
-  try {
-    const exportFingerprintValue = options.exportFingerprint ? await options.exportFingerprint : '';
-    const auth = await authorizeExportWithPrompt(productCode, filename, exportFingerprintValue);
-    if (!auth) return false;
-    const ok = await producer();
-    if (ok) await consumeExport(auth.authorization);
-    return Boolean(ok);
-  } catch (err) {
+    if (auth?.authorization) await cancelExportQuietly(auth.authorization);
     console.error(err);
     setExportStatus(exportDeniedMessage(err), 'error');
     return false;
@@ -3398,19 +3480,8 @@ function buildSimplePdf(lines) {
   return pdf;
 }
 
-function downloadCalculationsPdf() {
-  try {
-    const lines = collectCalculationLines();
-    const pdf = buildSimplePdf(lines);
-    const filename = exportFilename('calcs_pdf');
-    download(pdf, filename, 'application/pdf');
-    setExportStatus(tr('file_created_named', { filename }), 'ok');
-    return true;
-  } catch (err) {
-    console.error(err);
-    setExportStatus(tr('export_error', { error: err?.message || err }), 'error');
-    return false;
-  }
+function buildCalculationsPdfDownload() {
+  return buildSimplePdf(collectCalculationLines());
 }
 
 function bytesToHex(bytes) {
@@ -3886,67 +3957,31 @@ function renderExplosionImage(mime = 'image/png') {
   return { bytes: dataUrlToBytes(dataUrl), width, height };
 }
 
-async function downloadPlanPdf() {
-  try {
-    const payload = parseResponse(plan_preview_svg(stringifyParamsForShell(params)));
-    if (!payload?.svg) {
-      setExportStatus(tr('plan_pdf_empty'), 'warn');
-      return false;
-    }
-    const planImage = await renderSvgToJpeg(payload.svg);
-    const angleLines = collectAngleLines();
-    const pieceImages = collectPlanPieces().map((piece) => ({
-      title: tr('piece_card_title', { index: piece.index + 1, name: piece.name }),
-      image: renderPieceCard(piece, angleLines, 'image/jpeg'),
-    }));
-    const explosionImage = renderExplosionImage('image/jpeg');
-    const pdf = buildPlanPdf([], [
-      ...pieceImages,
-      { title: tr('exploded_assembly'), image: explosionImage },
-      { title: tr('cut_plan_title'), image: planImage },
-    ]);
-    const filename = exportFilename('plan_pdf');
-    download(pdf, filename, 'application/pdf');
-    setExportStatus(tr('file_created_named', { filename }), 'ok');
-    return true;
-  } catch (err) {
-    console.error(err);
-    setExportStatus(tr('export_error', { error: err?.message || err }), 'error');
-    return false;
-  }
+async function buildPlanPdfDownload() {
+  const payload = parseResponse(plan_preview_svg(stringifyParamsForShell(params)));
+  if (!payload?.svg) return '';
+  const planImage = await renderSvgToJpeg(payload.svg);
+  const angleLines = collectAngleLines();
+  const pieceImages = collectPlanPieces().map((piece) => ({
+    title: tr('piece_card_title', { index: piece.index + 1, name: piece.name }),
+    image: renderPieceCard(piece, angleLines, 'image/jpeg'),
+  }));
+  const explosionImage = renderExplosionImage('image/jpeg');
+  return buildPlanPdf([], [
+    ...pieceImages,
+    { title: tr('exploded_assembly'), image: explosionImage },
+    { title: tr('cut_plan_title'), image: planImage },
+  ]);
 }
 
-async function downloadPlanPng() {
-  try {
-    const payload = parseResponse(plan_preview_svg(stringifyParamsForShell(params)));
-    if (!payload?.svg) {
-      setExportStatus(tr('plan_png_empty'), 'warn');
-      return false;
-    }
-    const image = await renderSvgToPng(payload.svg);
-    const filename = exportFilename('plan_png');
-    download(image.bytes, filename, 'image/png');
-    setExportStatus(tr('file_created_named', { filename }), 'ok');
-    return true;
-  } catch (err) {
-    console.error(err);
-    setExportStatus(tr('export_error', { error: err?.message || err }), 'error');
-    return false;
-  }
+async function buildPlanPngDownload() {
+  const payload = parseResponse(plan_preview_svg(stringifyParamsForShell(params)));
+  if (!payload?.svg) return null;
+  return (await renderSvgToPng(payload.svg)).bytes;
 }
 
-function downloadExplosionPng() {
-  try {
-    const image = renderExplosionImage('image/png');
-    const filename = exportFilename('explosion_png');
-    download(image.bytes, filename, 'image/png');
-    setExportStatus(tr('file_created_named', { filename }), 'ok');
-    return true;
-  } catch (err) {
-    console.error(err);
-    setExportStatus(tr('export_error', { error: err?.message || err }), 'error');
-    return false;
-  }
+function buildExplosionPngDownload() {
+  return renderExplosionImage('image/png').bytes;
 }
 
 function exportText(filename, type, producer, emptyMessage) {
@@ -4913,6 +4948,7 @@ function render(options = {}) {
   root.innerHTML = render_app_html(stringifyParamsForShell(params));
   applyTheme();
   enhanceAppIcons(root);
+  applyExportCostLabels();
   bindMovableViewerControls();
   attachDecorLibraryPanel();
 
@@ -5370,21 +5406,39 @@ function render(options = {}) {
   });
 
   root.querySelector('[data-action="download-plan-png"]')?.addEventListener('click', async () => {
-    await runAuthorizedExport('plan_png', exportFilename('plan_png'), downloadPlanPng, {
-      exportFingerprint: exportFingerprint('plan_png', JSON.parse(JSON.stringify(params))),
-    });
+    const exportParams = JSON.parse(JSON.stringify(params));
+    await exportBinaryAuthorized(
+      exportFilename('plan_png'),
+      'image/png',
+      'plan_png',
+      buildPlanPngDownload,
+      tr('plan_png_empty'),
+      { exportFingerprint: exportFingerprint('plan_png', exportParams) }
+    );
   });
 
   root.querySelector('[data-action="download-explosion-png"]')?.addEventListener('click', async () => {
-    await runAuthorizedExport('explosion_png', exportFilename('explosion_png'), downloadExplosionPng, {
-      exportFingerprint: exportFingerprint('explosion_png', JSON.parse(JSON.stringify(params))),
-    });
+    const exportParams = JSON.parse(JSON.stringify(params));
+    await exportBinaryAuthorized(
+      exportFilename('explosion_png'),
+      'image/png',
+      'explosion_png',
+      buildExplosionPngDownload,
+      tr('exploded_mesh_missing'),
+      { exportFingerprint: exportFingerprint('explosion_png', exportParams) }
+    );
   });
 
   root.querySelector('[data-action="download-plan-pdf"]')?.addEventListener('click', async () => {
-    await runAuthorizedExport('plan_pdf', exportFilename('plan_pdf'), downloadPlanPdf, {
-      exportFingerprint: exportFingerprint('plan_pdf', JSON.parse(JSON.stringify(params))),
-    });
+    const exportParams = JSON.parse(JSON.stringify(params));
+    await exportTextAuthorized(
+      exportFilename('plan_pdf'),
+      'application/pdf',
+      'plan_pdf',
+      buildPlanPdfDownload,
+      tr('plan_pdf_empty'),
+      { exportFingerprint: exportFingerprint('plan_pdf', exportParams) }
+    );
   });
 
   root.querySelector('[data-action="export-obj"]')?.addEventListener('click', async () => {
@@ -5402,9 +5456,15 @@ function render(options = {}) {
   });
 
   root.querySelector('[data-action="download-calcs-pdf"]')?.addEventListener('click', async () => {
-    await runAuthorizedExport('calculations_pdf', exportFilename('calcs_pdf'), downloadCalculationsPdf, {
-      exportFingerprint: exportFingerprint('calculations_pdf', JSON.parse(JSON.stringify(params))),
-    });
+    const exportParams = JSON.parse(JSON.stringify(params));
+    await exportTextAuthorized(
+      exportFilename('calcs_pdf'),
+      'application/pdf',
+      'calculations_pdf',
+      buildCalculationsPdfDownload,
+      tr('plan_pdf_empty'),
+      { exportFingerprint: exportFingerprint('calculations_pdf', exportParams) }
+    );
   });
 
   root.querySelector('[data-action="mesh-report"]')?.addEventListener('click', async () => {
@@ -5470,6 +5530,13 @@ window.addEventListener('pagehide', () => {
 
 window.addEventListener('pageshow', (event) => {
   if (event.persisted) renderViewer();
+  refreshAccountState({ silent: true });
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    refreshAccountState({ silent: true });
+  }
 });
 
 try {
@@ -5487,6 +5554,7 @@ try {
   cameraState = initialCameraState();
   applyTheme();
   render();
+  refreshExportCatalog();
   refreshAccountState({ silent: true });
   refreshAdminSession({ silent: true });
 } catch (err) {

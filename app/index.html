@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://127.0.0.1:* http://localhost:*; connect-src 'self' http://127.0.0.1:* http://localhost:*; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://127.0.0.1:* http://localhost:*; connect-src 'self' http://127.0.0.1:* http://localhost:*; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'">
   <title>Nichoir WASM</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="./style.css?v=20260716-stl-preview-quality-v4">
+  <link rel="stylesheet" href="./style.css?v=20260716-surface-lod-v1">
 </head>
 <body>
   <div id="app" class="app-shell">
     <div class="loading" data-loading-message>Chargement du module WebAssembly...</div>
   </div>
   <script src="./bootstrap.js?v=20260715-csp"></script>
-  <script type="module" src="./app.js?v=20260716-stl-preview-quality-v4"></script>
+  <script type="module" src="./app.js?v=20260716-surface-lod-v1"></script>
 </body>
 </html>

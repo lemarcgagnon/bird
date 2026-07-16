@@ -29,8 +29,9 @@ sans envoyer les maillages lourds au backend.
   `/api/exports/quote`, `/authorize` et `/consume`.
 - Hooks `data-*` produits par Rust : interface DOM que `app.js` lie sans la
   reconstruire.
-- `data-deco-preview` : viewer local du STL importé, alimenté par les octets
-  déjà validés et rendu sans échantillonnage de faces.
+- `data-deco-preview` : viewer local du STL importé, alimenté par un LOD borné
+  calculé hors du thread UI; les octets complets restent disponibles pour
+  l'export de fabrication.
 - `preview_views` des éléments de bibliothèque : quatre URLs PNG sécurisées
   (`iso`, `front`, `top`, `side`), sans transfert de géométrie au navigateur.
 
@@ -38,6 +39,8 @@ sans envoyer les maillages lourds au backend.
 
 - [`app.js`](app.js) : orchestration WASM, API, téléchargements, modales,
   bibliothèque et viewer.
+- [`stl-preview-worker.js`](stl-preview-worker.js) : analyse binaire/ASCII,
+  bornes, normales et LOD des gros STL dans un Web Worker.
 - [`style.css`](style.css) : thèmes, atelier, viewer, accessibilité et layout
   mobile 48/52.
 - [`bootstrap.js`](bootstrap.js) : initialisation de langue avant le module.
@@ -54,7 +57,7 @@ sans envoyer les maillages lourds au backend.
 
 ## Validation
 
-- Syntaxe ciblée : `node --check app/app.js && node --check app/bootstrap.js`.
+- Syntaxe ciblée : `node --check app/app.js && node --check app/stl-preview-worker.js && node --check app/bootstrap.js`.
 - Contrats mobile/accessibilité : `scripts/test-accessibility-mobile.sh`.
 - Runtime packagé : `NICHOIR_REQUIRE_BROWSER=1 scripts/test-cpanel-artifact-http.sh`.
 - Après une modification WASM : `(cd wasm && wasm-pack build --target web)`
@@ -64,15 +67,21 @@ sans envoyer les maillages lourds au backend.
 
 - Générer les fichiers dans le navigateur afin de garder la géométrie lourde
   locale et de réduire la charge serveur.
-- Rendre le STL importé avec sa géométrie validée complète afin que l'aperçu
-  reflète fidèlement la décoration avant fabrication.
+- Rendre les gros STL avec un LOD surfacique borné à 60 000 triangles dans la
+  scène et 250 000 triangles dans l'aperçu d'import; le regroupement spatial
+  conserve des surfaces continues et ne modifie pas le maillage d'export.
+- Descendre temporairement à 12 000 triangles pendant le déplacement des
+  contrôles, puis restaurer le LOD détaillé après 180 ms d'inactivité.
+- Transférer les `ArrayBuffer` au Web Worker plutôt que construire des tableaux
+  de triangles, chaînes base64 et JSON complets sur le thread UI.
 - Utiliser des vues PNG multi-angles pour la bibliothèque publique afin de
   montrer la forme sans livrer l'original payant ni une géométrie exploitable.
 - Garder PHP autoritaire pour la facturation afin de ne jamais faire confiance
   à un coût ou un solde côté client.
 - Servir Three.js localement afin de garantir le packaging hors CDN et la CSP.
-- Limiter les STL importés à 25 Mio/500 000 triangles, les exports binaires à
-  100 Mio et les ZIP à 50 Mio afin de borner mémoire et temps navigateur.
+- Limiter les STL importés à 100 Mio/1 000 000 triangles, les exports binaires
+  à 100 Mio et les ZIP à 50 Mio; ces plafonds protègent l'onglet même si le
+  traitement reste entièrement local.
 
 ## Avant de modifier
 

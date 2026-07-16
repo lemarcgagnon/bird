@@ -26,7 +26,7 @@ function emit_security_headers(): void
     header('Referrer-Policy: same-origin');
     header('Permissions-Policy: geolocation=(), microphone=(), camera=()');
     header('Cross-Origin-Opener-Policy: same-origin');
-    header("Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-{$nonce}' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src {$connectSources}; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'");
+    header("Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-{$nonce}' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src {$connectSources}; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'");
     if ($production && $https) {
         header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
     }

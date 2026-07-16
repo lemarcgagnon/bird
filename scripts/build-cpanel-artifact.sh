@@ -26,6 +26,7 @@ cp "$ROOT/server-php/public/assets/bird-chirp.mp3" "$PUBLIC/assets/bird-chirp.mp
 cp "$ROOT/app/index.html" "$PUBLIC/app/index.html"
 cp "$ROOT/app/bootstrap.js" "$PUBLIC/app/bootstrap.js"
 cp "$ROOT/app/app.js" "$PUBLIC/app/app.js"
+cp "$ROOT/app/stl-preview-worker.js" "$PUBLIC/app/stl-preview-worker.js"
 cp "$ROOT/app/style.css" "$PUBLIC/app/style.css"
 cp "$ROOT/app/vendor/three.module.min.js" "$PUBLIC/app/vendor/three.module.min.js"
 

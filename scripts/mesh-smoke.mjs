@@ -193,6 +193,12 @@ for (const [label, patch] of presets) {
     assertCase(part.non_manifold_edges === 0, label, `${part.name} has ${part.non_manifold_edges} non-manifold edges`);
     assertCase(part.watertight === true, label, `${part.name} is not watertight`);
   }
+  for (const decor of report.decorations || []) {
+    assertCase(decor.triangles > 0, label, `${decor.name} has no integrated triangles`);
+    assertCase(decor.open_edges === 0, label, `${decor.name} has ${decor.open_edges} open edges`);
+    assertCase(decor.non_manifold_edges === 0, label, `${decor.name} has ${decor.non_manifold_edges} non-manifold edges`);
+    assertCase(decor.watertight === true, label, `${decor.name} is not ready for integration`);
+  }
   if (params.door !== 'none' && params.doorPanel) {
     assertCase(door.byteLength > 84, label, 'door STL empty despite doorPanel=true');
     assertBinaryStl(door, label, 'door');
@@ -202,6 +208,7 @@ for (const [label, patch] of presets) {
     const imported = scene.meshes.find((mesh) => mesh.key === 'deco_front');
     assertCase(imported?.vertices?.length > 0, label, 'imported front STL missing from scene meshes');
     assertCase(report.parts.some((part) => part.name === 'deco_front'), label, 'imported front STL missing from ZIP/report parts');
+    assertCase(report.decorations?.some((part) => part.name === 'deco_front' && part.watertight), label, 'imported front STL missing from integrated decor report');
   }
 
   console.log([

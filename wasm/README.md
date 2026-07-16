@@ -57,6 +57,9 @@ en conservant la fabrication dans le navigateur.
   Rust et JavaScript.
 - Les pièces ZIP et décors survivants doivent être watertight afin de ne pas
   livrer silencieusement un STL cassé.
+- La scène peut échantillonner un décor STL à 60 000 triangles; cette limite
+  ne s'applique jamais aux fonctions d'export, qui reçoivent les octets
+  complets et conservent les contrôles de topologie.
 - Un décor qui devient ouvert/non-manifold après clipping est omis de l'export
   strict afin de préserver la fabricabilité, plutôt que réparé artificiellement.
 - Le support mâle de fixation est fusionné à la maison; seul le récepteur

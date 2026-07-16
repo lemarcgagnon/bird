@@ -112,6 +112,7 @@ for required in \
   public_html/app/index.html \
   public_html/app/bootstrap.js \
   public_html/app/app.js \
+  public_html/app/stl-preview-worker.js \
   public_html/app/style.css \
   public_html/app/vendor/three.module.min.js \
   public_html/wasm/pkg/wasm.js \
@@ -140,6 +141,7 @@ request_asset '/assets/bird-chirp.mp3' 'audio/mpeg' 'Artifact bird audio'
 request_asset '/app/index.html' 'text/html' 'Artifact WASM app shell'
 request_asset '/app/bootstrap.js' '(application|text)/javascript' 'Artifact app bootstrap JavaScript'
 request_asset '/app/app.js' '(application|text)/javascript' 'Artifact WASM app JavaScript'
+request_asset '/app/stl-preview-worker.js' '(application|text)/javascript' 'Artifact STL preview worker'
 request_asset '/app/style.css' 'text/css' 'Artifact WASM app stylesheet'
 request_asset '/app/vendor/three.module.min.js' '(application|text)/javascript' 'Artifact app Three.js module'
 request_asset '/wasm/pkg/wasm.js' '(application|text)/javascript' 'Artifact WASM loader'

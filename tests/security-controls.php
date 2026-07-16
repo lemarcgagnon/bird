@@ -37,11 +37,16 @@ security_test_assert(LIBRARY_MAX_STL_MB === 100, 'Unexpected STL hard size ceili
 security_test_assert(LIBRARY_MAX_IMAGE_MB === 20, 'Unexpected image hard size ceiling.');
 security_test_assert(LIBRARY_MAX_STL_TRIANGLES === 2000000, 'Unexpected STL hard triangle ceiling.');
 $appJs = file_get_contents(dirname(__DIR__) . '/app/app.js');
+$stlWorker = file_get_contents(dirname(__DIR__) . '/app/stl-preview-worker.js');
 security_test_assert(is_string($appJs) && str_contains($appJs, 'MAX_EXPORT_ZIP_BYTES = 50 * 1024 * 1024'), 'ZIP output ceiling is missing.');
-security_test_assert(str_contains($appJs, 'MAX_DECO_STL_TRIANGLES = 500000'), 'Browser STL triangle ceiling is missing.');
-security_test_assert(
-    str_contains($appJs, 'parseDecorLibraryStlBytes(bytes, DECO_LIBRARY_ALL_TRIANGLES)'),
-    'Local STL preview must render the validated geometry without sparse face sampling.'
-);
+security_test_assert(str_contains($appJs, 'MAX_DECO_STL_FILE_BYTES = 100 * 1024 * 1024'), 'Browser STL byte ceiling is missing.');
+security_test_assert(str_contains($appJs, 'MAX_DECO_STL_TRIANGLES = 1000000'), 'Browser STL triangle ceiling is missing.');
+security_test_assert(str_contains($appJs, 'MAX_DECO_STL_SCENE_PREVIEW_TRIANGLES = 60000'), 'Browser STL scene LOD ceiling is missing.');
+security_test_assert(str_contains($appJs, 'MAX_DECO_STL_INTERACTION_PREVIEW_TRIANGLES = 12000'), 'Interactive STL LOD ceiling is missing.');
+security_test_assert(str_contains($appJs, 'stl-preview-worker.js'), 'Heavy STL parsing must be delegated to the local worker.');
+security_test_assert(is_string($stlWorker) && str_contains($stlWorker, 'positionsBuffer'), 'STL worker must transfer a bounded geometry buffer.');
+security_test_assert(str_contains($stlWorker, 'simplifySurface'), 'STL worker must preserve surfaces when creating a LOD.');
+security_test_assert(!str_contains($stlWorker, 'sampledTriangleIndices'), 'STL LOD must not create holes by selecting isolated triangles.');
+security_test_assert(str_contains($appJs, 'paramsJsonWithFullStlSources'), 'Full STL geometry must remain available to local exports.');
 
 echo "Static security controls: PASS\n";

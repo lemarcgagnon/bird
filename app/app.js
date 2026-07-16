@@ -9,14 +9,15 @@ import init, {
   export_panels_zip,
   mesh_report_json,
   plan_preview_svg,
-} from '../wasm/pkg/wasm.js?v=20260624-stl-decor-import-v9';
+} from '../wasm/pkg/wasm.js?v=20260716-surface-lod-v1';
 import * as THREE from './vendor/three.module.min.js';
 
-const APP_BUILD_ID = '20260624-stl-decor-import-v9';
+const APP_BUILD_ID = '20260716-surface-lod-v1';
 const root = document.getElementById('app');
 const LANG_KEY = 'nichoir-lang';
 const THEME_KEY = 'nichoir-theme';
 const EXPORT_APP_ID = 'nichoir';
+const STL_DEBUG_ENABLED = new URLSearchParams(window.location.search).has('debug_stl');
 
 function isLocalHostname(hostname) {
   const normalized = String(hostname || '').replace(/^\[|\]$/g, '').toLowerCase();
@@ -46,8 +47,11 @@ const PHP_BASE = detectPhpBase();
 localStorage.removeItem('nichoir-auth-token');
 const MESH_REPORT_STORAGE_KEY = 'nichoir-last-mesh-report';
 const MAX_DECO_FILE_BYTES = 2 * 1024 * 1024;
-const MAX_DECO_STL_FILE_BYTES = 25 * 1024 * 1024;
-const MAX_DECO_STL_TRIANGLES = 500000;
+const MAX_DECO_STL_FILE_BYTES = 100 * 1024 * 1024;
+const MAX_DECO_STL_TRIANGLES = 1000000;
+const MAX_DECO_STL_UPLOAD_PREVIEW_TRIANGLES = 250000;
+const MAX_DECO_STL_SCENE_PREVIEW_TRIANGLES = 60000;
+const MAX_DECO_STL_INTERACTION_PREVIEW_TRIANGLES = 12000;
 const MAX_EXPORT_BINARY_BYTES = 100 * 1024 * 1024;
 const MAX_EXPORT_ZIP_BYTES = 50 * 1024 * 1024;
 const DECO_SIZE_MIN_MM = 5;
@@ -195,6 +199,7 @@ const GLYPH_ICON_NAMES = {
 };
 
 function debugStlLog(message, details = {}) {
+  if (!STL_DEBUG_ENABLED) return;
   console.log(`[nichoir stl] ${message}`, details);
 }
 
@@ -298,14 +303,18 @@ const I18N = {
     ticket_status_denied: 'Statut ticket refuse: {error}',
     pricing_info: 'Credits: le serveur PHP confirme le cout reel avant chaque telechargement premium.',
     decor_load_supported: 'Decor: charge un SVG, STL ou une image prise en charge par ton navigateur.',
-    decor_too_large: 'Decor: fichier trop lourd. Limite actuelle: 2 Mo.',
-    decor_stl_too_large: 'Decor: STL tres volumineux. Il sera traite localement par ton navigateur.',
+    decor_too_large: 'Decor: image trop lourde. Limite actuelle: 2 Mo.',
+    decor_stl_limit: 'Decor: STL au-dela de la limite de securite locale ({size} Mo ou {triangles} triangles).',
+    decor_stl_too_large: 'Decor: STL volumineux. Apercu optimise localement; le maillage complet reste reserve a l export.',
     decor_processing: 'Decor: conversion en heightmap...',
     decor_stl_processing: 'Decor: chargement du STL...',
     decor_svg_heightmap: 'Decor: SVG rasterise en heightmap et envoye au WASM.',
     decor_image_heightmap: 'Decor: image convertie en heightmap et envoyee au WASM.',
     decor_stl_loaded: 'Decor: STL charge et attache au panneau cible dans le mesh local.',
-    decor_stl_export_omitted: 'Decor: STL inclus dans la maison complete, mais exclu comme piece separee car il devient ouvert ou non-manifold apres clipping.',
+    decor_stl_loaded_adaptive: 'Decor: STL lourd charge. Apercu optimise a {preview} triangles sur {triangles}; export complet conserve.',
+    decor_stl_validation_deferred: 'Decor: apercu optimise actif. Le maillage complet sera valide et utilise pour l export.',
+    decor_stl_export_ready: 'Decor pret pour impression: {triangles} triangles integres au nichoir.',
+    decor_stl_export_omitted: 'Le decor STL ne peut pas etre integre proprement au nichoir avec ces reglages.',
     decor_remove_current: 'Supprimer ce decor',
     decor_heightmap_failed: 'Decor: conversion heightmap impossible ({error}).',
     decor_stl_failed: 'Decor: STL impossible a charger ({error}).',
@@ -313,6 +322,7 @@ const I18N = {
     decor_upload_first: 'Decor: charge un fichier avant d activer le relief.',
     decor_preview_empty: 'Apercu apres chargement',
     decor_stl_preview: 'STL importe',
+    decor_stl_preview_count: 'apercu {count}',
     decor_preview_alt: 'Apercu du decor charge',
     decor_preview_controls: 'Glisser pour tourner · molette pour zoomer',
     decor_library_title: 'Librairie de decors',
@@ -474,14 +484,18 @@ const I18N = {
     ticket_status_denied: 'Ticket status denied: {error}',
     pricing_info: 'Credits: the PHP server confirms the real cost before each premium download.',
     decor_load_supported: 'Decor: load an SVG, STL, or image supported by your browser.',
-    decor_too_large: 'Decor: file too large. Current limit: 2 MB.',
-    decor_stl_too_large: 'Decor: very large STL. Your browser will process it locally.',
+    decor_too_large: 'Decor: image file too large. Current limit: 2 MB.',
+    decor_stl_limit: 'Decor: STL exceeds the local safety limit ({size} MB or {triangles} triangles).',
+    decor_stl_too_large: 'Decor: large STL. The local preview is optimized while the full mesh is kept for export.',
     decor_processing: 'Decor: converting to heightmap...',
     decor_stl_processing: 'Decor: loading STL...',
     decor_svg_heightmap: 'Decor: SVG rasterized to a heightmap and sent to WASM.',
     decor_image_heightmap: 'Decor: image converted to heightmap and sent to WASM.',
     decor_stl_loaded: 'Decor: STL loaded and attached to the selected panel in the local mesh.',
-    decor_stl_export_omitted: 'Decor: STL is included in the complete house, but excluded as a separate part because it becomes open or non-manifold after clipping.',
+    decor_stl_loaded_adaptive: 'Decor: large STL loaded. Optimized preview uses {preview} of {triangles} triangles; full export preserved.',
+    decor_stl_validation_deferred: 'Decor: optimized preview active. The full mesh will be validated and used for export.',
+    decor_stl_export_ready: 'Decor ready to print: {triangles} triangles integrated into the birdhouse.',
+    decor_stl_export_omitted: 'The STL decor cannot be integrated cleanly into the birdhouse with these settings.',
     decor_remove_current: 'Remove this decor',
     decor_heightmap_failed: 'Decor: heightmap conversion failed ({error}).',
     decor_stl_failed: 'Decor: unable to load STL ({error}).',
@@ -489,6 +503,7 @@ const I18N = {
     decor_upload_first: 'Decor: load a file before enabling relief.',
     decor_preview_empty: 'Preview after upload',
     decor_stl_preview: 'Imported STL',
+    decor_stl_preview_count: 'preview {count}',
     decor_preview_alt: 'Uploaded decoration preview',
     decor_preview_controls: 'Drag to rotate · wheel to zoom',
     decor_library_title: 'Decor library',
@@ -567,11 +582,18 @@ warnI18nParity();
 
 let params = null;
 let frameId = null;
+let decoViewRefreshFrame = null;
+let stlInteractionRenderTimer = null;
+let stlInteractionPreviewActive = false;
 let activeTab = 'dim';
 let viewerState = null;
 let fitViewerOnNextRender = true;
 let decoUploadPreviewController = null;
 let decoUploadPreviewCache = null;
+let stlPreviewWorker = null;
+let stlPreviewWorkerRequestId = 0;
+const stlPreviewWorkerRequests = new Map();
+let lastMeshReportSnapshot = null;
 let lastAccountFocus = null;
 let accountState = {
   user: null,
@@ -793,6 +815,25 @@ function stableJsonStringify(value) {
     .join(',')}}`;
 }
 
+function stringifyParamsForPreview(sourceParams = params) {
+  return JSON.stringify(sourceParams, function replaceHeavyStlSource(key, value) {
+    if (key === 'sourceData' && this?.sourceType === 'stl') {
+      if (stlInteractionPreviewActive && this.sourceInteractionPreviewData) {
+        return this.sourceInteractionPreviewData;
+      }
+      if (this.sourcePreviewData) return this.sourcePreviewData;
+    }
+    return value;
+  });
+}
+
+function stringifyParamsForShell(sourceParams = params) {
+  return JSON.stringify(sourceParams, function omitStlGeometryFromShell(key, value) {
+    if (key === 'sourceData' && this?.sourceType === 'stl') return 'AA==';
+    return value;
+  });
+}
+
 function exportFingerprintPayload(productCode, sourceParams) {
   const exportType = exportTypeForProduct(productCode);
   const payload = JSON.parse(JSON.stringify(sourceParams || {}));
@@ -816,12 +857,10 @@ function exportFingerprintPayload(productCode, sourceParams) {
       if (!deco || typeof deco !== 'object') return;
       delete deco.sourceName;
       delete deco.sourceBytes;
+      if (deco.sourceType === 'stl' && deco.sourceHash) delete deco.sourceData;
       if (!deco.enabled) {
         payload.decos[key] = { enabled: false };
         return;
-      }
-      if (deco.sourceType === 'stl') {
-        delete deco.resolution;
       }
     });
   }
@@ -857,6 +896,28 @@ function bytesToBase64(bytes) {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
   }
   return btoa(binary);
+}
+
+function bytesToBase64Async(bytes) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener('load', () => resolve(dataUrlBytes(String(reader.result || ''))));
+    reader.addEventListener('error', () => reject(reader.error || new Error('stl_base64_failed')));
+    reader.readAsDataURL(new Blob([bytes], { type: 'model/stl' }));
+  });
+}
+
+async function paramsJsonWithFullStlSources(sourceParams = params) {
+  const exactParams = JSON.parse(JSON.stringify(sourceParams || {}));
+  const sourceDecos = sourceParams?.decos || {};
+  const exactDecos = exactParams.decos || {};
+  await Promise.all(Object.keys(exactDecos).map(async (key) => {
+    const sourceDeco = sourceDecos[key];
+    const exactDeco = exactDecos[key];
+    if (sourceDeco?.sourceType !== 'stl' || !sourceDeco.sourceFullBytes || !exactDeco) return;
+    exactDeco.sourceData = await bytesToBase64Async(sourceDeco.sourceFullBytes);
+  }));
+  return JSON.stringify(exactParams);
 }
 
 function dataUrlBytes(dataUrl) {
@@ -929,8 +990,52 @@ function resetDecoSource(deco) {
   deco.sourceData = '';
   deco.sourceName = '';
   deco.sourceBytes = 0;
+  delete deco.sourceHash;
+  delete deco.sourceTriangleCount;
+  delete deco.sourcePreviewData;
+  delete deco.sourceInteractionPreviewData;
+  delete deco.sourceFullBytes;
   deco.enabled = false;
   deco.mode = 'heightmap';
+}
+
+function setImportedStlRuntimeData(deco, runtime = {}) {
+  Object.defineProperties(deco, {
+    sourceTriangleCount: {
+      configurable: true,
+      writable: true,
+      enumerable: false,
+      value: Number(runtime.triangleCount || 0),
+    },
+    sourcePreviewData: {
+      configurable: true,
+      writable: true,
+      enumerable: false,
+      value: String(runtime.previewSourceData || ''),
+    },
+    sourceInteractionPreviewData: {
+      configurable: true,
+      writable: true,
+      enumerable: false,
+      value: String(runtime.interactionPreviewSourceData || runtime.previewSourceData || ''),
+    },
+    sourceFullBytes: {
+      configurable: true,
+      writable: true,
+      enumerable: false,
+      value: runtime.fullBytes || deco.sourceFullBytes || null,
+    },
+  });
+  if (runtime.sourceHash) deco.sourceHash = String(runtime.sourceHash);
+}
+
+function decoUsesAdaptiveStlPreview(deco) {
+  return deco?.sourceType === 'stl'
+    && Number(deco.sourceTriangleCount || 0) > MAX_DECO_STL_SCENE_PREVIEW_TRIANGLES;
+}
+
+function hasAdaptiveStlPreview() {
+  return Object.values(params?.decos || {}).some((deco) => decoUsesAdaptiveStlPreview(deco));
 }
 
 function applyDecoHeightmapSource(deco, source) {
@@ -944,16 +1049,115 @@ function applyDecoHeightmapSource(deco, source) {
   deco.clipToPanel = true;
 }
 
+function importedStlMetricsFromGeometry(geometry) {
+  if (!geometry) return null;
+  geometry.computeBoundingBox();
+  const box = geometry.boundingBox;
+  if (!box || box.isEmpty()) return null;
+  return importedStlMetricsFromBounds(
+    [box.min.x, box.min.y, box.min.z],
+    [box.max.x, box.max.y, box.max.z]
+  );
+}
+
+function importedStlMetricsFromBounds(min, max) {
+  if (!Array.isArray(min) || !Array.isArray(max) || min.length < 3 || max.length < 3) return null;
+  const dimensions = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
+  if (!dimensions.every((value) => Number.isFinite(value) && value >= 0)) return null;
+  let depthAxis = 2;
+  dimensions.forEach((value, axis) => {
+    if (value < dimensions[depthAxis]) depthAxis = axis;
+  });
+  const panelAxes = [0, 1, 2].filter((axis) => axis !== depthAxis);
+  const width = Math.max(dimensions[panelAxes[0]], 0.001);
+  const height = Math.max(dimensions[panelAxes[1]], 0.001);
+  return {
+    width,
+    height,
+    depth: Math.max(dimensions[depthAxis], 0),
+    depthAxis,
+  };
+}
+
+function importedStlPreviewFrame(metrics) {
+  const depthAxis = Number(metrics?.depthAxis);
+  if (depthAxis === 0) {
+    return {
+      direction: new THREE.Vector3(1, 0.06, 0.08).normalize(),
+      up: new THREE.Vector3(0, 0, 1),
+    };
+  }
+  if (depthAxis === 1) {
+    return {
+      direction: new THREE.Vector3(0.08, 1, 0.06).normalize(),
+      up: new THREE.Vector3(0, 0, 1),
+    };
+  }
+  return {
+    direction: new THREE.Vector3(0.08, 0.06, 1).normalize(),
+    up: new THREE.Vector3(0, 1, 0),
+  };
+}
+
+function decorTargetSurfaceSize(target = params?.decorActive) {
+  const width = Math.max(1, Number(params?.W ?? params?.w ?? 160));
+  const height = Math.max(1, Number(params?.H ?? params?.h ?? 220));
+  const depth = Math.max(1, Number(params?.D ?? params?.d ?? 160));
+  const thickness = Math.max(0, Number(params?.T ?? params?.t ?? 12));
+  const overhang = Math.max(0, Number(params?.overhang ?? 30));
+  const taper = Number(params?.taperX ?? params?.taper_x ?? 0) || 0;
+  const slope = Math.max(5, Math.min(85, Number(params?.slope ?? 45))) * Math.PI / 180;
+  const wallHeight = Math.max(1, params?.floor === 'pose' ? height - thickness : height);
+  if (target === 'left' || target === 'right') {
+    return {
+      width: Math.max(1, depth - (2 * thickness)),
+      height: Math.hypot(wallHeight, taper),
+    };
+  }
+  if (target === 'roofL' || target === 'roofR') {
+    return {
+      width: depth + (2 * overhang),
+      height: (width / 2 + overhang) / Math.max(Math.cos(slope), 0.08),
+    };
+  }
+  return {
+    width: width + Math.max(0, 2 * taper),
+    height: wallHeight + ((width / 2) * Math.tan(slope)),
+  };
+}
+
+function autoPlaceImportedStl(deco, metrics) {
+  if (!deco || !metrics) return false;
+  const surface = decorTargetSurfaceSize();
+  const maxWidth = Math.min(DECO_SIZE_MAX_MM, Math.max(DECO_SIZE_MIN_MM, surface.width * 0.58));
+  const maxHeight = Math.min(DECO_SIZE_MAX_MM, Math.max(DECO_SIZE_MIN_MM, surface.height * 0.42));
+  const scale = Math.min(maxWidth / metrics.width, maxHeight / metrics.height);
+  if (!Number.isFinite(scale) || scale <= 0) return false;
+  const roundTenth = (value) => Math.round(value * 10) / 10;
+  deco.w = roundTenth(Math.max(DECO_SIZE_MIN_MM, Math.min(DECO_SIZE_MAX_MM, metrics.width * scale)));
+  deco.h = roundTenth(Math.max(DECO_SIZE_MIN_MM, Math.min(DECO_SIZE_MAX_MM, metrics.height * scale)));
+  const depthLimit = Math.min(20, Math.max(2, Math.min(surface.width, surface.height) * 0.06));
+  const scaledDepth = metrics.depth > 0.001 ? metrics.depth * scale : 2;
+  deco.depth = roundTenth(Math.max(0.8, Math.min(depthLimit, scaledDepth)));
+  deco.posX = 50;
+  deco.posY = 50;
+  deco.rotation = 0;
+  deco.resolution = 256;
+  deco.lockProportions = true;
+  deco.clipToPanel = false;
+  return true;
+}
+
 function applyDecoStlSource(deco, source) {
   deco.sourceType = 'stl';
   deco.sourceText = '';
   deco.sourceData = source.sourceData || '';
   deco.sourceName = compactFileName(source.sourceName || '');
   deco.sourceBytes = Number(source.sourceBytes || 0);
+  setImportedStlRuntimeData(deco, source);
   deco.mode = 'stl';
   deco.enabled = true;
-  deco.clipToPanel = false;
-  deco.lockProportions = true;
+  autoPlaceImportedStl(deco, source.metrics);
   debugStlLog('state updated from imported STL', {
     target: params?.decorActive,
     sourceName: deco.sourceName,
@@ -991,7 +1195,12 @@ async function loadDecoFile(file) {
   }
   const sourceLimit = kind.isStl ? MAX_DECO_STL_FILE_BYTES : MAX_DECO_FILE_BYTES;
   if (file.size > sourceLimit) {
-    setDecoStatus(tr('decor_too_large'), 'warn');
+    setDecoStatus(kind.isStl
+      ? tr('decor_stl_limit', {
+        size: Math.round(MAX_DECO_STL_FILE_BYTES / (1024 * 1024)),
+        triangles: MAX_DECO_STL_TRIANGLES.toLocaleString(locale()),
+      })
+      : tr('decor_too_large'), 'warn');
     debugStlLog('file rejected: too large', {
       name: file.name,
       size: file.size,
@@ -1004,22 +1213,53 @@ async function loadDecoFile(file) {
   const deco = activeDeco();
   try {
     if (kind.isStl) {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      if (!bytes.byteLength) throw new Error('stl_empty');
-      const diagnostics = stlByteDiagnostics(bytes);
-      const triangleCount = diagnostics.binaryTriangleCount ?? (new TextDecoder().decode(bytes).match(/\bfacet\s+normal\b/gi) || []).length;
-      if (triangleCount <= 0 || triangleCount > MAX_DECO_STL_TRIANGLES) throw new Error('stl_triangle_limit');
+      const preview = await buildUploadedStlPreviewAsync(await file.arrayBuffer());
+      const {
+        geometry,
+        metrics,
+        triangleCount,
+        previewTriangleCount,
+        previewSourceData,
+        interactionPreviewSourceData,
+        fullBytes,
+        sourceHash,
+      } = preview;
+      const diagnostics = stlByteDiagnostics(fullBytes);
       debugStlLog('stl bytes read', {
         name: file.name,
-        ...stlByteDiagnostics(bytes),
+        ...diagnostics,
+        triangleCount,
+        metrics,
       });
+      const sourceData = previewSourceData;
+      disposeDecoUploadPreview(true);
+      decoUploadPreviewCache = {
+        sourceData,
+        geometry,
+        triangleCount,
+        previewTriangleCount,
+        metrics,
+      };
       applyDecoStlSource(deco, {
-        sourceData: bytesToBase64(bytes),
+        sourceData,
+        previewSourceData,
+        interactionPreviewSourceData,
+        fullBytes,
+        sourceHash,
         sourceName: file.name,
         sourceBytes: file.size,
+        triangleCount,
+        metrics,
       });
       fitViewerOnNextRender = true;
-      setDecoStatus(tr('decor_stl_loaded'), 'ok');
+      lastMeshReportSnapshot = null;
+      localStorage.removeItem(MESH_REPORT_STORAGE_KEY);
+      setDecoStatus(tr(triangleCount > previewTriangleCount
+        ? 'decor_stl_loaded_adaptive'
+        : 'decor_stl_loaded', {
+        preview: previewTriangleCount.toLocaleString(locale()),
+        triangles: triangleCount.toLocaleString(locale()),
+      }), 'ok');
     } else if (kind.isSvg) {
       const svgText = assertSafeSvgText(await file.text());
       const sourceData = await rasterizeSvgToPngBase64(svgText, decoRasterSize(deco));
@@ -1041,7 +1281,7 @@ async function loadDecoFile(file) {
       });
       setDecoStatus(tr('decor_image_heightmap'), 'ok');
     }
-    render();
+    render({ coarseStl: kind.isStl });
     if (kind.isStl) {
       reportActiveStlExportStatus('after decor import');
     }
@@ -1058,7 +1298,13 @@ async function loadDecoFile(file) {
       isStl: kind.isStl,
       error: err?.message || String(err),
     });
-    setDecoStatus(tr(kind.isStl ? 'decor_stl_failed' : 'decor_heightmap_failed', { error: err?.message || err }), 'error');
+    const triangleLimit = kind.isStl && err?.message === 'stl_triangle_limit';
+    setDecoStatus(triangleLimit
+      ? tr('decor_stl_limit', {
+        size: Math.round(MAX_DECO_STL_FILE_BYTES / (1024 * 1024)),
+        triangles: MAX_DECO_STL_TRIANGLES.toLocaleString(locale()),
+      })
+      : tr(kind.isStl ? 'decor_stl_failed' : 'decor_heightmap_failed', { error: err?.message || err }), triangleLimit ? 'warn' : 'error');
     return false;
   }
 }
@@ -1347,7 +1593,7 @@ function parseDecorLibraryBinaryStl(bytes, maxTriangles = DECO_LIBRARY_ALL_TRIAN
 
 function parseDecorLibraryAsciiStl(bytes, maxTriangles = DECO_LIBRARY_ALL_TRIANGLES) {
   const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
-  const matches = [...text.matchAll(/vertex\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)/g)];
+  const matches = [...text.matchAll(/vertex\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)/gi)];
   const triCount = Math.floor(matches.length / 3);
   if (triCount <= 0) return [];
   const step = decorLibraryTriangleReadStep(triCount, maxTriangles);
@@ -1385,6 +1631,291 @@ function buildLibraryPreviewGeometry(triangles = []) {
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.computeVertexNormals();
   return geometry;
+}
+
+function createStlBoundsTracker() {
+  return {
+    min: [Infinity, Infinity, Infinity],
+    max: [-Infinity, -Infinity, -Infinity],
+    extremeTriangles: [-1, -1, -1, -1, -1, -1],
+  };
+}
+
+function updateStlBoundsTracker(bounds, x, y, z, triangleIndex) {
+  [x, y, z].forEach((value, axis) => {
+    if (!Number.isFinite(value)) throw new Error('stl_non_finite');
+    if (value < bounds.min[axis]) {
+      bounds.min[axis] = value;
+      bounds.extremeTriangles[axis] = triangleIndex;
+    }
+    if (value > bounds.max[axis]) {
+      bounds.max[axis] = value;
+      bounds.extremeTriangles[axis + 3] = triangleIndex;
+    }
+  });
+}
+
+function stlPreviewTriangleIndices(triangleCount, maxTriangles, requiredIndices = []) {
+  const count = Math.min(triangleCount, Math.max(1, Number(maxTriangles) || triangleCount));
+  const indices = new Int32Array(count);
+  for (let i = 0; i < count; i += 1) {
+    indices[i] = Math.min(triangleCount - 1, Math.floor((i * triangleCount) / count));
+  }
+  let replaceAt = indices.length - 1;
+  requiredIndices.forEach((index) => {
+    if (replaceAt < 0 || index < 0 || index >= triangleCount) return;
+    indices[replaceAt] = index;
+    replaceAt -= 1;
+  });
+  indices.sort();
+  const unique = [];
+  let previous = -1;
+  indices.forEach((index) => {
+    if (index === previous) return;
+    unique.push(index);
+    previous = index;
+  });
+  return unique;
+}
+
+function geometryFromStlPreviewPositions(positions, normals = null) {
+  if (!(positions instanceof Float32Array) || positions.length < 9) return null;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  if (normals instanceof Float32Array && normals.length === positions.length) {
+    geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  } else {
+    geometry.computeVertexNormals();
+  }
+  return geometry;
+}
+
+function parseUploadedBinaryStlPreview(bytes, maxPreviewTriangles) {
+  if (bytes.byteLength < 84) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const triangleCount = view.getUint32(80, true);
+  const expectedBytes = 84 + (triangleCount * 50);
+  if (triangleCount <= 0 || expectedBytes > bytes.byteLength) return null;
+  if (triangleCount > MAX_DECO_STL_TRIANGLES) throw new Error('stl_triangle_limit');
+
+  const bounds = createStlBoundsTracker();
+  for (let triangleIndex = 0; triangleIndex < triangleCount; triangleIndex += 1) {
+    const base = 84 + (triangleIndex * 50) + 12;
+    for (let vertex = 0; vertex < 3; vertex += 1) {
+      const offset = base + (vertex * 12);
+      updateStlBoundsTracker(
+        bounds,
+        view.getFloat32(offset, true),
+        view.getFloat32(offset + 4, true),
+        view.getFloat32(offset + 8, true),
+        triangleIndex
+      );
+    }
+  }
+
+  const indices = stlPreviewTriangleIndices(
+    triangleCount,
+    maxPreviewTriangles,
+    bounds.extremeTriangles
+  );
+  const positions = new Float32Array(indices.length * 9);
+  indices.forEach((triangleIndex, previewIndex) => {
+    const base = 84 + (triangleIndex * 50) + 12;
+    for (let coordinate = 0; coordinate < 9; coordinate += 1) {
+      positions[(previewIndex * 9) + coordinate] = view.getFloat32(base + (coordinate * 4), true);
+    }
+  });
+  return { triangleCount, positions, bounds };
+}
+
+function asciiStlVertexRegex() {
+  return /vertex\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)/gi;
+}
+
+function parseUploadedAsciiStlPreview(bytes, maxPreviewTriangles) {
+  const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+  const bounds = createStlBoundsTracker();
+  const regex = asciiStlVertexRegex();
+  const triangle = new Float64Array(9);
+  let coordinate = 0;
+  let triangleCount = 0;
+  let match;
+  while ((match = regex.exec(text)) !== null) {
+    triangle[coordinate] = Number(match[1]);
+    triangle[coordinate + 1] = Number(match[2]);
+    triangle[coordinate + 2] = Number(match[3]);
+    coordinate += 3;
+    if (coordinate < 9) continue;
+    for (let vertex = 0; vertex < 3; vertex += 1) {
+      const offset = vertex * 3;
+      updateStlBoundsTracker(
+        bounds,
+        triangle[offset],
+        triangle[offset + 1],
+        triangle[offset + 2],
+        triangleCount
+      );
+    }
+    triangleCount += 1;
+    coordinate = 0;
+  }
+  if (triangleCount <= 0) return null;
+  if (triangleCount > MAX_DECO_STL_TRIANGLES) throw new Error('stl_triangle_limit');
+
+  const indices = stlPreviewTriangleIndices(
+    triangleCount,
+    maxPreviewTriangles,
+    bounds.extremeTriangles
+  );
+  const positions = new Float32Array(indices.length * 9);
+  regex.lastIndex = 0;
+  coordinate = 0;
+  triangleCount = 0;
+  let selectedSlot = 0;
+  while ((match = regex.exec(text)) !== null) {
+    triangle[coordinate] = Number(match[1]);
+    triangle[coordinate + 1] = Number(match[2]);
+    triangle[coordinate + 2] = Number(match[3]);
+    coordinate += 3;
+    if (coordinate < 9) continue;
+    if (triangleCount === indices[selectedSlot]) {
+      positions.set(triangle, selectedSlot * 9);
+      selectedSlot += 1;
+    }
+    triangleCount += 1;
+    coordinate = 0;
+  }
+  return { triangleCount, positions, bounds };
+}
+
+function binaryStlFromPreviewPositions(positions, maxTriangles) {
+  const sourceTriangleCount = Math.floor((positions?.length || 0) / 9);
+  if (sourceTriangleCount <= 0) return new Uint8Array();
+  const indices = stlPreviewTriangleIndices(sourceTriangleCount, maxTriangles);
+  const buffer = new ArrayBuffer(84 + (indices.length * 50));
+  const bytes = new Uint8Array(buffer);
+  const view = new DataView(buffer);
+  new TextEncoder().encodeInto('Nichoir optimized local STL preview', bytes.subarray(0, 80));
+  view.setUint32(80, indices.length, true);
+  indices.forEach((sourceIndex, outputIndex) => {
+    const base = 84 + (outputIndex * 50);
+    for (let coordinate = 0; coordinate < 9; coordinate += 1) {
+      view.setFloat32(base + 12 + (coordinate * 4), positions[(sourceIndex * 9) + coordinate], true);
+    }
+  });
+  return bytes;
+}
+
+function buildUploadedStlPreview(bytes, maxPreviewTriangles = MAX_DECO_STL_UPLOAD_PREVIEW_TRIANGLES) {
+  const source = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const parsed = parseUploadedBinaryStlPreview(source, maxPreviewTriangles)
+    || parseUploadedAsciiStlPreview(source, maxPreviewTriangles);
+  if (!parsed) throw new Error('stl_geometry_invalid');
+  const metrics = importedStlMetricsFromBounds(parsed.bounds.min, parsed.bounds.max);
+  const geometry = geometryFromStlPreviewPositions(parsed.positions);
+  if (!geometry || !metrics) {
+    geometry?.dispose?.();
+    throw new Error('stl_geometry_invalid');
+  }
+  const previewBytes = binaryStlFromPreviewPositions(
+    parsed.positions,
+    MAX_DECO_STL_SCENE_PREVIEW_TRIANGLES
+  );
+  const interactionPreviewBytes = binaryStlFromPreviewPositions(
+    parsed.positions,
+    MAX_DECO_STL_INTERACTION_PREVIEW_TRIANGLES
+  );
+  return {
+    geometry,
+    metrics,
+    triangleCount: parsed.triangleCount,
+    previewTriangleCount: Math.floor(parsed.positions.length / 9),
+    previewSourceData: bytesToBase64(previewBytes),
+    interactionPreviewSourceData: bytesToBase64(interactionPreviewBytes),
+  };
+}
+
+function rejectStlPreviewWorkerRequests(error) {
+  stlPreviewWorkerRequests.forEach(({ reject }) => reject(error));
+  stlPreviewWorkerRequests.clear();
+}
+
+function ensureStlPreviewWorker() {
+  if (stlPreviewWorker) return stlPreviewWorker;
+  if (typeof Worker !== 'function') return null;
+  stlPreviewWorker = new Worker(
+    new URL(`./stl-preview-worker.js?v=${APP_BUILD_ID}`, import.meta.url)
+  );
+  stlPreviewWorker.addEventListener('message', (event) => {
+    const request = stlPreviewWorkerRequests.get(event.data?.id);
+    if (!request) return;
+    stlPreviewWorkerRequests.delete(event.data.id);
+    if (!event.data.ok) {
+      request.reject(new Error(event.data.error || 'stl_worker_failed'));
+      return;
+    }
+    request.resolve(event.data);
+  });
+  stlPreviewWorker.addEventListener('error', (event) => {
+    rejectStlPreviewWorkerRequests(new Error(event.message || 'stl_worker_failed'));
+    stlPreviewWorker?.terminate();
+    stlPreviewWorker = null;
+  });
+  return stlPreviewWorker;
+}
+
+async function sha256ArrayBufferHex(buffer) {
+  if (!window.crypto?.subtle) return '';
+  const digest = await window.crypto.subtle.digest('SHA-256', buffer);
+  return Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function buildUploadedStlPreviewAsync(buffer) {
+  if (!(buffer instanceof ArrayBuffer) || !buffer.byteLength) throw new Error('stl_empty');
+  const worker = ensureStlPreviewWorker();
+  if (!worker) {
+    const fullBytes = new Uint8Array(buffer);
+    const preview = buildUploadedStlPreview(fullBytes);
+    return {
+      ...preview,
+      fullBytes,
+      sourceHash: await sha256ArrayBufferHex(buffer),
+    };
+  }
+
+  const id = ++stlPreviewWorkerRequestId;
+  const resultPromise = new Promise((resolve, reject) => {
+    stlPreviewWorkerRequests.set(id, { resolve, reject });
+  });
+  worker.postMessage({
+    id,
+    buffer,
+    maxTriangles: MAX_DECO_STL_TRIANGLES,
+    uploadPreviewTriangles: MAX_DECO_STL_UPLOAD_PREVIEW_TRIANGLES,
+    scenePreviewTriangles: MAX_DECO_STL_SCENE_PREVIEW_TRIANGLES,
+    interactionPreviewTriangles: MAX_DECO_STL_INTERACTION_PREVIEW_TRIANGLES,
+  }, [buffer]);
+  const result = await resultPromise;
+  const positions = new Float32Array(result.positionsBuffer);
+  const normals = new Float32Array(result.normalsBuffer);
+  const geometry = geometryFromStlPreviewPositions(positions, normals);
+  const metrics = importedStlMetricsFromBounds(result.min, result.max);
+  if (!geometry || !metrics) {
+    geometry?.dispose?.();
+    throw new Error('stl_geometry_invalid');
+  }
+  return {
+    geometry,
+    metrics,
+    triangleCount: Number(result.triangleCount || 0),
+    previewTriangleCount: Number(result.previewTriangleCount || 0),
+    previewSourceData: bytesToBase64(new Uint8Array(result.previewBuffer)),
+    interactionPreviewSourceData: bytesToBase64(new Uint8Array(result.interactionPreviewBuffer)),
+    fullBytes: new Uint8Array(result.fullBuffer),
+    sourceHash: String(result.sourceHash || ''),
+  };
 }
 
 function decorLibraryButton(label, title, onClick, iconName = '') {
@@ -1472,7 +2003,10 @@ function renderDecorLibraryStlGeometry(target, geometry, options = {}) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(options.background || '#eef1f4');
   const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100000);
-  camera.up.copy(DECO_LIBRARY_VIEW_UP);
+  const viewerUp = options.cameraUp?.clone?.().normalize?.() || DECO_LIBRARY_VIEW_UP.clone();
+  const defaultCameraDirection = options.initialCameraDirection?.clone?.().normalize?.()
+    || DECO_LIBRARY_VIEW_DIRECTIONS[DECO_LIBRARY_DEFAULT_VIEW].clone();
+  camera.up.copy(viewerUp);
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(width, height);
@@ -1511,8 +2045,10 @@ function renderDecorLibraryStlGeometry(target, geometry, options = {}) {
 
   const material = new THREE.MeshStandardMaterial({
     color: options.color || 0xc87522,
-    roughness: 0.48,
-    metalness: 0.03,
+    roughness: 0.4,
+    metalness: 0.02,
+    emissive: options.emissive || 0x1f0b02,
+    emissiveIntensity: 0.045,
     side: THREE.DoubleSide,
   });
   const mesh = new THREE.Mesh(geometry, material);
@@ -1571,9 +2107,9 @@ function renderDecorLibraryStlGeometry(target, geometry, options = {}) {
   key.shadow.camera.updateProjectionMatrix();
   let targetDistance = baseDistance;
   let renderedDistance = baseDistance;
-  let activeView = DECO_LIBRARY_DEFAULT_VIEW;
+  let activeView = options.initialCameraDirection ? 'source' : DECO_LIBRARY_DEFAULT_VIEW;
   let interactionMode = 'rotate';
-  const targetCameraDir = DECO_LIBRARY_VIEW_DIRECTIONS[DECO_LIBRARY_DEFAULT_VIEW].clone();
+  const targetCameraDir = defaultCameraDirection.clone();
   const renderedCameraDir = targetCameraDir.clone();
   const targetPanOffset = new THREE.Vector3();
   const renderedPanOffset = new THREE.Vector3();
@@ -1581,7 +2117,7 @@ function renderDecorLibraryStlGeometry(target, geometry, options = {}) {
   let animationFrame = 0;
   const emitState = () => stateListeners.forEach((listener) => listener({ view: activeView, mode: interactionMode }));
   const renderNow = () => {
-    camera.up.copy(DECO_LIBRARY_VIEW_UP);
+    camera.up.copy(viewerUp);
     camera.position.copy(renderedCameraDir).multiplyScalar(renderedDistance).add(renderedPanOffset);
     camera.lookAt(renderedPanOffset);
     renderer.render(scene, camera);
@@ -1622,13 +2158,13 @@ function renderDecorLibraryStlGeometry(target, geometry, options = {}) {
   };
   const orbitCamera = (dx, dy) => {
     const yaw = -dx * DECO_LIBRARY_ROTATE_SPEED;
-    if (yaw) targetCameraDir.applyAxisAngle(DECO_LIBRARY_VIEW_UP, yaw).normalize();
+    if (yaw) targetCameraDir.applyAxisAngle(viewerUp, yaw).normalize();
     if (interactionMode !== 'horizon') {
-      const right = new THREE.Vector3().crossVectors(DECO_LIBRARY_VIEW_UP, targetCameraDir);
+      const right = new THREE.Vector3().crossVectors(viewerUp, targetCameraDir);
       if (right.lengthSq() < 0.000001) right.set(1, 0, 0);
       right.normalize();
       const candidate = targetCameraDir.clone().applyAxisAngle(right, -dy * DECO_LIBRARY_ROTATE_SPEED).normalize();
-      if (Math.abs(candidate.dot(DECO_LIBRARY_VIEW_UP)) < DECO_LIBRARY_MAX_VERTICAL_DOT) targetCameraDir.copy(candidate);
+      if (Math.abs(candidate.dot(viewerUp)) < DECO_LIBRARY_MAX_VERTICAL_DOT) targetCameraDir.copy(candidate);
     }
   };
   camera.near = Math.max(baseDistance / 1000, 0.01);
@@ -1723,8 +2259,8 @@ function renderDecorLibraryStlGeometry(target, geometry, options = {}) {
   };
   const reset = () => {
     group.rotation.set(0, 0, 0);
-    activeView = DECO_LIBRARY_DEFAULT_VIEW;
-    targetCameraDir.copy(DECO_LIBRARY_VIEW_DIRECTIONS[DECO_LIBRARY_DEFAULT_VIEW]);
+    activeView = options.initialCameraDirection ? 'source' : DECO_LIBRARY_DEFAULT_VIEW;
+    targetCameraDir.copy(defaultCameraDirection);
     targetDistance = baseDistance;
     targetPanOffset.set(0, 0, 0);
     setMode('rotate');
@@ -2091,7 +2627,8 @@ async function hasAdminExportAccess() {
   return false;
 }
 
-function buildMeshReportSnapshot() {
+function buildMeshReportSnapshot({ allowHeavy = false } = {}) {
+  if (!allowHeavy && hasAdaptiveStlPreview()) return null;
   const payload = parseResponse(mesh_report_json(JSON.stringify(params)));
   if (!payload) return null;
   return {
@@ -2103,11 +2640,18 @@ function buildMeshReportSnapshot() {
   };
 }
 
-function saveMeshReportToBrowser() {
+function saveMeshReportToBrowser(options = {}) {
   try {
-    const snapshot = buildMeshReportSnapshot();
-    if (!snapshot) return null;
+    const snapshot = buildMeshReportSnapshot(options);
+    if (!snapshot) {
+      if (hasAdaptiveStlPreview()) {
+        lastMeshReportSnapshot = null;
+        localStorage.removeItem(MESH_REPORT_STORAGE_KEY);
+      }
+      return null;
+    }
     localStorage.setItem(MESH_REPORT_STORAGE_KEY, JSON.stringify(snapshot));
+    lastMeshReportSnapshot = snapshot;
     return snapshot;
   } catch (err) {
     console.warn('mesh report save failed', err);
@@ -2115,35 +2659,60 @@ function saveMeshReportToBrowser() {
   }
 }
 
+async function buildFullMeshReportSnapshot() {
+  const payload = parseResponse(mesh_report_json(await paramsJsonWithFullStlSources(params)));
+  if (!payload) return null;
+  const snapshot = {
+    saved_at: new Date().toISOString(),
+    app_version: APP_BUILD_ID,
+    lang: currentLang(),
+    params: diagnosticParamsSnapshot(params),
+    report: payload,
+  };
+  localStorage.setItem(MESH_REPORT_STORAGE_KEY, JSON.stringify(snapshot));
+  lastMeshReportSnapshot = snapshot;
+  return snapshot;
+}
+
 function reportActiveStlExportStatus(reason = '') {
   const target = params?.decorActive;
   const deco = activeDeco();
-  if (!target || deco?.sourceType !== 'stl') return null;
+  if (!target || deco?.sourceType !== 'stl' || !deco.enabled) return null;
+  if (decoUsesAdaptiveStlPreview(deco)) {
+    debugStlLog('strict export report deferred for heavy local STL', {
+      reason,
+      target,
+      triangleCount: deco.sourceTriangleCount,
+    });
+    setDecoStatus(tr('decor_stl_validation_deferred'), 'info');
+    return null;
+  }
   try {
-    const payload = parseResponse(mesh_report_json(JSON.stringify(params)));
+    const payload = lastMeshReportSnapshot?.report
+      || parseResponse(mesh_report_json(JSON.stringify(params)));
     const expectedPartName = `deco_${target}`;
-    const parts = Array.isArray(payload?.parts) ? payload.parts : [];
-    const part = parts.find((item) => item?.name === expectedPartName) || null;
+    const decorations = Array.isArray(payload?.decorations) ? payload.decorations : [];
+    const part = decorations.find((item) => item?.name === expectedPartName) || null;
     debugStlLog('strict export report for active STL decor', {
       reason,
       target,
       expectedPartName,
-      exportPartPresent: Boolean(part),
+      integratedDecorPresent: Boolean(part),
       exportPart: part,
-      exportDecorParts: parts
-        .filter((item) => String(item?.name || '').startsWith('deco_'))
-        .map((item) => ({
-          name: item.name,
-          triangles: item.triangles,
-          open_edges: item.open_edges,
-          non_manifold_edges: item.non_manifold_edges,
-          watertight: item.watertight,
-          warnings: item.warnings,
-        })),
+      integratedDecorations: decorations.map((item) => ({
+        name: item.name,
+        triangles: item.triangles,
+        open_edges: item.open_edges,
+        non_manifold_edges: item.non_manifold_edges,
+        watertight: item.watertight,
+        warnings: item.warnings,
+      })),
     });
-    if (!part) {
+    if (!part || !part.watertight || Number(part.triangles || 0) <= 0) {
       setDecoStatus(tr('decor_stl_export_omitted'), 'warn');
       addDecoClearActionToStatus();
+    } else {
+      setDecoStatus(tr('decor_stl_export_ready', { triangles: Number(part.triangles).toLocaleString(locale()) }), 'ok');
     }
     return part;
   } catch (err) {
@@ -2621,7 +3190,7 @@ async function exportBinaryAuthorized(filename, type, productCode, producer, emp
     const exportFingerprintValue = options.exportFingerprint ? await options.exportFingerprint : '';
     auth = await authorizeExportWithPrompt(productCode, filename, exportFingerprintValue);
     if (!auth) return false;
-    const bytes = toDownloadBytes(producer());
+    const bytes = toDownloadBytes(await producer());
     if (!bytes || !bytes.byteLength) {
       setExportStatus(emptyMessage, 'warn');
       return false;
@@ -3226,7 +3795,7 @@ function renderPieceCard(piece, angleLines, mime = 'image/jpeg') {
 
 function renderExplosionImage(mime = 'image/png') {
   const exportParams = { ...params, explode: Math.max(Number(params.explode || 0), 72), mode: 'solid' };
-  const payload = parseResponse(scene_meshes_json(JSON.stringify(exportParams)));
+  const payload = parseResponse(scene_meshes_json(stringifyParamsForPreview(exportParams)));
   if (!payload?.meshes?.length) throw new Error(tr('exploded_mesh_missing'));
 
   const width = 1600;
@@ -3316,7 +3885,7 @@ function renderExplosionImage(mime = 'image/png') {
 
 async function downloadPlanPdf() {
   try {
-    const payload = parseResponse(plan_preview_svg(JSON.stringify(params)));
+    const payload = parseResponse(plan_preview_svg(stringifyParamsForShell(params)));
     if (!payload?.svg) {
       setExportStatus(tr('plan_pdf_empty'), 'warn');
       return false;
@@ -3346,7 +3915,7 @@ async function downloadPlanPdf() {
 
 async function downloadPlanPng() {
   try {
-    const payload = parseResponse(plan_preview_svg(JSON.stringify(params)));
+    const payload = parseResponse(plan_preview_svg(stringifyParamsForShell(params)));
     if (!payload?.svg) {
       setExportStatus(tr('plan_png_empty'), 'warn');
       return false;
@@ -3580,9 +4149,20 @@ function normalizeDependentParams(changedKey) {
 }
 
 function refreshGeneratedViews() {
-  renderPlanPreview();
-  renderViewer();
-  saveMeshReportToBrowser();
+  if (hasAdaptiveStlPreview()) {
+    stlInteractionPreviewActive = true;
+    if (stlInteractionRenderTimer !== null) clearTimeout(stlInteractionRenderTimer);
+    stlInteractionRenderTimer = setTimeout(() => {
+      stlInteractionRenderTimer = null;
+      stlInteractionPreviewActive = false;
+      renderViewer();
+    }, 180);
+  }
+  if (decoViewRefreshFrame !== null) return;
+  decoViewRefreshFrame = requestAnimationFrame(() => {
+    decoViewRefreshFrame = null;
+    renderViewer();
+  });
 }
 
 async function refreshDecoRasterIfNeeded(deco) {
@@ -3612,10 +4192,27 @@ function decoUploadPreviewGeometry(deco) {
   if (decoUploadPreviewCache?.sourceData === deco.sourceData) return decoUploadPreviewCache.geometry;
   disposeDecoUploadPreview(true);
   const bytes = dataUrlToBytes(`data:model/stl;base64,${deco.sourceData}`);
-  const triangles = parseDecorLibraryStlBytes(bytes, DECO_LIBRARY_ALL_TRIANGLES);
-  const geometry = buildLibraryPreviewGeometry(triangles);
-  if (!geometry) return null;
-  decoUploadPreviewCache = { sourceData: deco.sourceData, geometry, triangleCount: triangles.length };
+  const preview = buildUploadedStlPreview(bytes);
+  const {
+    geometry,
+    triangleCount,
+    previewTriangleCount,
+    metrics,
+    previewSourceData,
+    interactionPreviewSourceData,
+  } = preview;
+  setImportedStlRuntimeData(deco, {
+    triangleCount,
+    previewSourceData,
+    interactionPreviewSourceData,
+  });
+  decoUploadPreviewCache = {
+    sourceData: deco.sourceData,
+    geometry,
+    triangleCount,
+    previewTriangleCount,
+    metrics,
+  };
   return geometry;
 }
 
@@ -3637,12 +4234,16 @@ function updateDecoUploadUi() {
     if (hasSource && deco.sourceType === 'stl') {
       try {
         const geometry = decoUploadPreviewGeometry(deco);
+        const previewFrame = importedStlPreviewFrame(decoUploadPreviewCache?.metrics);
         decoUploadPreviewController = renderDecorLibraryStlGeometry(preview, geometry, {
           minWidth: 180,
           minHeight: 190,
           fitPadding: 1.05,
           showEdges: (decoUploadPreviewCache?.triangleCount || 0) <= 60000,
           background: theme === 'dark' ? '#151b24' : '#eef1f4',
+          color: theme === 'dark' ? 0xe09a3e : 0xa94c16,
+          initialCameraDirection: previewFrame.direction,
+          cameraUp: previewFrame.up,
         });
         const label = document.createElement('strong');
         label.className = 'deco-preview-badge';
@@ -3676,8 +4277,18 @@ function updateDecoUploadUi() {
   if (fileMeta) {
     const size = Number(deco.sourceBytes || 0);
     const sizeLabel = size > 0 && size < 1024 ? '< 1 Ko' : `${Math.round(size / 1024)} Ko`;
+    const triangleCount = deco.sourceType === 'stl' && decoUploadPreviewCache?.sourceData === deco.sourceData
+      ? Number(decoUploadPreviewCache.triangleCount || 0)
+      : 0;
+    const triangleLabel = triangleCount > 0
+      ? `${triangleCount.toLocaleString(locale())} triangles`
+      : '';
+    const previewTriangleCount = Number(decoUploadPreviewCache?.previewTriangleCount || 0);
+    const previewLabel = previewTriangleCount > 0 && previewTriangleCount < triangleCount
+      ? tr('decor_stl_preview_count', { count: previewTriangleCount.toLocaleString(locale()) })
+      : '';
     fileMeta.textContent = hasSource
-      ? [deco.sourceType?.toUpperCase(), size > 0 ? sizeLabel : ''].filter(Boolean).join(' · ')
+      ? [deco.sourceType?.toUpperCase(), size > 0 ? sizeLabel : '', triangleLabel, previewLabel].filter(Boolean).join(' · ')
       : DECO_ACCEPT.replaceAll(',', ', ');
   }
 }
@@ -3923,20 +4534,21 @@ function renderViewer() {
       viewMode: params.mode,
     });
   }
-  const payload = parseResponse(scene_meshes_json(JSON.stringify(params)));
+  const payload = parseResponse(scene_meshes_json(stringifyParamsForPreview(params)));
   if (!payload || !Array.isArray(payload.meshes)) {
     debugStlLog('renderViewer: invalid scene payload from WASM', {
       payload,
     });
     return;
   }
-  const meshSummary = payload.meshes.map((mesh) => ({
-    key: mesh.key,
-    vertices: mesh.vertices?.length || 0,
-    triangles: Math.floor((mesh.vertices?.length || 0) / 9),
-    bounds: meshBoundsSummary(mesh.vertices),
-  }));
-  if (active?.sourceType === 'stl' || meshSummary.some((mesh) => String(mesh.key || '').startsWith('deco_'))) {
+  if (STL_DEBUG_ENABLED && (active?.sourceType === 'stl'
+    || payload.meshes.some((mesh) => String(mesh.key || '').startsWith('deco_')))) {
+    const meshSummary = payload.meshes.map((mesh) => ({
+      key: mesh.key,
+      vertices: mesh.vertices?.length || 0,
+      triangles: Math.floor((mesh.vertices?.length || 0) / 9),
+      bounds: meshBoundsSummary(mesh.vertices),
+    }));
     debugStlLog('renderViewer: WASM scene meshes', {
       meshSummary,
       decorMeshes: meshSummary.filter((mesh) => String(mesh.key || '').startsWith('deco_')),
@@ -3968,6 +4580,8 @@ function renderViewer() {
   viewerState.scene.add(group);
   viewerState.group = group;
   const disposables = [];
+  const baseBox = new THREE.Box3();
+  const fullBox = new THREE.Box3();
 
   payload.meshes.forEach((m) => {
     if (!m.vertices || m.vertices.length < 9) return;
@@ -3990,16 +4604,25 @@ function renderViewer() {
       metalness: 0.02,
       flatShading: isDecor,
       emissive: isDecor ? new THREE.Color(0x2a1202) : new THREE.Color(0x000000),
-      emissiveIntensity: isDecor ? 0.06 : 0,
+      emissiveIntensity: isDecor ? 0.085 : 0,
+      polygonOffset: isDecor,
+      polygonOffsetFactor: isDecor ? -1.2 : 0,
+      polygonOffsetUnits: isDecor ? -1.2 : 0,
     });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     group.add(mesh);
     disposables.push(geo, mat);
+    geo.computeBoundingBox();
+    if (geo.boundingBox) {
+      fullBox.union(geo.boundingBox);
+      if (!isDecor) baseBox.union(geo.boundingBox);
+    }
 
     if (isFacade && !edgesOnly) return;
-    if (isDecor && geo.getAttribute('position').count > DECO_LIBRARY_EDGE_VERTEX_LIMIT && !edgesOnly) return;
+    if (isDecor && (hasAdaptiveStlPreview()
+      || geo.getAttribute('position').count > DECO_LIBRARY_EDGE_VERTEX_LIMIT) && !edgesOnly) return;
     const edges = new THREE.EdgesGeometry(geo, isDecor ? 30 : 18);
     const lines = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({
       color: edgesOnly ? 0xd4a574 : edgeColor,
@@ -4011,8 +4634,9 @@ function renderViewer() {
   });
   viewerState.disposables = disposables;
 
-  const box = new THREE.Box3().setFromObject(group);
-  const center = box.getCenter(new THREE.Vector3());
+  const box = fullBox.isEmpty() ? new THREE.Box3().setFromObject(group) : fullBox;
+  const placementBox = baseBox.isEmpty() ? box : baseBox;
+  const center = placementBox.getCenter(new THREE.Vector3());
   const size = box.getSize(new THREE.Vector3());
   group.position.sub(center);
   const radius = Math.max(size.length() / 2, 1);
@@ -4020,7 +4644,7 @@ function renderViewer() {
   viewerState.scene.add(environment);
   viewerState.environment = environment;
   const gridSize = Math.max(radius * 3.1, 100);
-  const groundY = -(size.y / 2) - Math.max(radius * 0.025, 0.5);
+  const groundY = (placementBox.min.y - center.y) - Math.max(radius * 0.025, 0.5);
   const gridMajor = new THREE.Color(theme === 'dark' ? 0x677184 : 0x9b8b77);
   const gridMinor = new THREE.Color(theme === 'dark' ? 0x343b48 : 0xd8cec0);
   const grid = new THREE.GridHelper(gridSize, 20, gridMajor, gridMinor);
@@ -4111,17 +4735,27 @@ function bindTabs() {
 function renderPlanPreview() {
   const target = document.getElementById('plan-preview');
   if (!target) return;
-  const payload = parseResponse(plan_preview_svg(JSON.stringify(params)));
+  const payload = parseResponse(plan_preview_svg(stringifyParamsForShell(params)));
   target.innerHTML = payload && payload.svg ? payload.svg : '';
   saveMeshReportToBrowser();
 }
 
-function render() {
+function render(options = {}) {
+  const useCoarseStl = Boolean(options.coarseStl && hasAdaptiveStlPreview());
+  if (stlInteractionRenderTimer !== null) {
+    clearTimeout(stlInteractionRenderTimer);
+    stlInteractionRenderTimer = null;
+  }
+  stlInteractionPreviewActive = useCoarseStl;
+  if (decoViewRefreshFrame !== null) {
+    cancelAnimationFrame(decoViewRefreshFrame);
+    decoViewRefreshFrame = null;
+  }
   const uiState = captureUiState();
   setDocumentLanguage();
   ensureDecos();
   disposeDecoUploadPreview(false);
-  root.innerHTML = render_app_html(JSON.stringify(params));
+  root.innerHTML = render_app_html(stringifyParamsForShell(params));
   applyTheme();
   enhanceAppIcons(root);
   attachDecorLibraryPanel();
@@ -4344,6 +4978,7 @@ function render() {
         refreshDecoRasterIfNeeded(deco).finally(() => render());
       } else {
         render();
+        if (deco.sourceType === 'stl') reportActiveStlExportStatus(`after ${key} change`);
       }
     });
   });
@@ -4369,6 +5004,7 @@ function render() {
         refreshDecoRasterIfNeeded(deco).finally(() => render());
       } else {
         render();
+        if (deco.sourceType === 'stl') reportActiveStlExportStatus(`after ${key} change`);
       }
     });
   });
@@ -4388,7 +5024,24 @@ function render() {
       const deco = activeDeco();
       deco.resolution = value;
       render();
+      if (deco.sourceType === 'stl') reportActiveStlExportStatus('after STL fusion quality change');
     });
+  });
+
+  root.querySelector('[data-deco-auto-place]')?.addEventListener('click', () => {
+    const deco = activeDeco();
+    if (deco?.sourceType !== 'stl') return;
+    try {
+      const geometry = decoUploadPreviewGeometry(deco);
+      const metrics = decoUploadPreviewCache?.metrics || importedStlMetricsFromGeometry(geometry);
+      if (!autoPlaceImportedStl(deco, metrics)) return;
+      if (decoUploadPreviewCache) decoUploadPreviewCache.metrics = metrics;
+      fitViewerOnNextRender = true;
+      render();
+      reportActiveStlExportStatus('after automatic STL placement');
+    } catch (error) {
+      console.warn('automatic STL placement failed', error);
+    }
   });
 
   root.querySelectorAll('[data-deco-bool]').forEach((input) => {
@@ -4403,6 +5056,7 @@ function render() {
       }
       deco[input.dataset.decoBool] = input.checked;
       render();
+      if (deco.sourceType === 'stl') reportActiveStlExportStatus(`after ${input.dataset.decoBool} change`);
     });
   });
 
@@ -4495,12 +5149,11 @@ function render() {
 
   root.querySelector('[data-action="export-house"]')?.addEventListener('click', () => {
     const exportParams = JSON.parse(JSON.stringify(params));
-    const exportInput = JSON.stringify(exportParams);
     exportBinaryAuthorized(
       exportFilename('house_stl'),
       'model/stl',
       'house_stl',
-      () => export_house_stl(exportInput),
+      async () => export_house_stl(await paramsJsonWithFullStlSources(params)),
       tr('export_house_empty'),
       { exportFingerprint: exportFingerprint('house_stl', exportParams) }
     );
@@ -4508,7 +5161,7 @@ function render() {
 
   root.querySelector('[data-action="export-door"]')?.addEventListener('click', () => {
     const exportParams = JSON.parse(JSON.stringify(params));
-    const exportInput = JSON.stringify(exportParams);
+    const exportInput = stringifyParamsForShell(exportParams);
     exportBinaryAuthorized(
       exportFilename('door_stl'),
       'model/stl',
@@ -4521,7 +5174,7 @@ function render() {
 
   root.querySelector('[data-action="export-wall-mount-receiver"]')?.addEventListener('click', () => {
     const exportParams = JSON.parse(JSON.stringify(params));
-    const exportInput = JSON.stringify(exportParams);
+    const exportInput = stringifyParamsForShell(exportParams);
     exportBinaryAuthorized(
       currentLang() === 'fr' ? 'nichoir_recepteur_mural_femelle.stl' : 'nichoir_female_wall_receiver.stl',
       'model/stl',
@@ -4534,12 +5187,11 @@ function render() {
 
   root.querySelector('[data-action="export-panels"]')?.addEventListener('click', () => {
     const exportParams = JSON.parse(JSON.stringify(params));
-    const exportInput = JSON.stringify(exportParams);
     exportBinaryAuthorized(
       exportFilename('panels_zip'),
       'application/zip',
       'panels_zip',
-      () => export_panels_zip(exportInput),
+      async () => export_panels_zip(await paramsJsonWithFullStlSources(params)),
       tr('export_panels_empty'),
       { exportFingerprint: exportFingerprint('panels_zip', exportParams) }
     );
@@ -4547,7 +5199,7 @@ function render() {
 
   root.querySelector('[data-action="export-plan"]')?.addEventListener('click', () => {
     const exportParams = JSON.parse(JSON.stringify(params));
-    const exportInput = JSON.stringify(exportParams);
+    const exportInput = stringifyParamsForShell(exportParams);
     exportTextAuthorized(
       exportFilename('plan_svg'),
       'image/svg+xml',
@@ -4584,10 +5236,11 @@ function render() {
       setExportStatus(tr('authorization_denied', { code: 'admin_required' }), 'error');
       return;
     }
+    const exportInput = await paramsJsonWithFullStlSources(params);
     exportText(
       exportFilename('debug_obj'),
       'text/plain',
-      () => export_house_obj(JSON.stringify(params)),
+      () => export_house_obj(exportInput),
       tr('export_obj_empty')
     );
   });
@@ -4604,7 +5257,7 @@ function render() {
       return;
     }
     try {
-      const snapshot = saveMeshReportToBrowser();
+      const snapshot = await buildFullMeshReportSnapshot();
       const payload = snapshot?.report;
       if (!payload) {
         setExportStatus(tr('mesh_report_invalid'), 'error');
@@ -4638,10 +5291,21 @@ function render() {
   applyAdminVisibility();
   restoreUiState(uiState);
   if (uiState.modalOpen || modalWasOpen) openAccountModal();
+  if (useCoarseStl) {
+    stlInteractionRenderTimer = setTimeout(() => {
+      stlInteractionRenderTimer = null;
+      stlInteractionPreviewActive = false;
+      renderViewer();
+    }, 180);
+  }
 }
 
 window.addEventListener('pagehide', () => {
   saveMeshReportToBrowser();
+  if (stlInteractionRenderTimer !== null) clearTimeout(stlInteractionRenderTimer);
+  stlPreviewWorker?.terminate();
+  stlPreviewWorker = null;
+  rejectStlPreviewWorkerRequests(new Error('page_unloaded'));
   disposeDecoUploadPreview(true);
   disposeViewerState();
 });

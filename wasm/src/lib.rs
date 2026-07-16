@@ -9,6 +9,7 @@ const MAX_DECO_SOURCE_TEXT_BYTES: usize = 1_000_000;
 const MAX_DECO_SOURCE_DATA_CHARS: usize = 3_000_000;
 const MAX_DECO_IMAGE_SIDE: u32 = 4096;
 const MAX_DECO_IMAGE_PIXELS: u64 = 16_777_216;
+const DECO_SCENE_PREVIEW_MAX_TRIANGLES: usize = 60_000;
 
 #[derive(Serialize)]
 struct ApiOk<T: Serialize> {
@@ -961,7 +962,9 @@ fn t(lang: &str, key: &str) -> &'static str {
         }
         ("en", "wall_mount_piece") => "Universal wall mount kit",
         ("en", "wall_mount_receiver_piece") => "Female wall receiver",
-        ("en", "wall_mount_note_cut") => "separate screw-mounted female receiver only; male dovetail is merged into the house",
+        ("en", "wall_mount_note_cut") => {
+            "separate screw-mounted female receiver only; male dovetail is merged into the house"
+        }
         ("en", "models_3d_info") => {
             "Fabrication geometry: STL files for the assembled house and individual printable parts."
         }
@@ -1048,20 +1051,21 @@ fn t(lang: &str, key: &str) -> &'static str {
         }
         ("en", "deco_stl_loaded") => "STL loaded for selected panel",
         ("en", "deco_stl_note") => {
-            "Imported STL is scaled to this width and height, then attached outward from the selected panel. It is included in the house STL mesh."
+            "The original watertight STL is scaled, embedded into the selected panel, and preserved in the house export. Fusion reconstruction is used only when a panel edge or opening must be clipped."
         }
+        ("en", "deco_auto_place") => "Center and fit to panel",
         ("en", "deco_rotation") => "Rotation",
         ("en", "deco_depth") => "Relief depth",
         ("en", "deco_invert") => "Invert heightmap",
         ("en", "deco_remove_bg") => "Transparent background / remove white background",
         ("en", "deco_resolution") => "Heightmap resolution",
-        ("en", "deco_export_quality") => "STL export quality",
+        ("en", "deco_export_quality") => "STL fusion quality",
         ("en", "deco_quality_low") => "Low",
         ("en", "deco_quality_medium") => "Medium",
         ("en", "deco_quality_high") => "High",
         ("en", "deco_quality_note") => {
-            "Higher quality keeps finer STL details, but creates larger files and slower exports."
-        },
+            "Used only when the STL must be reconstructed around a panel edge or opening. Higher quality keeps finer details but exports more slowly."
+        }
         ("en", "deco_smooth") => "Auto smooth",
         ("en", "deco_bevel") => "Bevel / chamfer intensity",
         ("en", "deco_threshold") => "Noise threshold",
@@ -1266,7 +1270,9 @@ fn t(lang: &str, key: &str) -> &'static str {
         }
         (_, "wall_mount_piece") => "Kit fixation murale universelle",
         (_, "wall_mount_receiver_piece") => "Recepteur mural femelle",
-        (_, "wall_mount_note_cut") => "recepteur femelle separe a visser uniquement; la queue d'aronde male est fusionnee dans la maison",
+        (_, "wall_mount_note_cut") => {
+            "recepteur femelle separe a visser uniquement; la queue d'aronde male est fusionnee dans la maison"
+        }
         (_, "models_3d_info") => {
             "Geometrie de fabrication: fichiers STL pour la maison assemblee et les pieces imprimables separees."
         }
@@ -1353,20 +1359,21 @@ fn t(lang: &str, key: &str) -> &'static str {
         }
         (_, "deco_stl_loaded") => "STL charge pour le panneau cible",
         (_, "deco_stl_note") => {
-            "Le STL importe est redimensionne selon cette largeur et hauteur, puis attache vers l'exterieur du panneau cible. Il est inclus dans le STL maison."
+            "Le STL etanche original est redimensionne, encastre dans le panneau cible et preserve dans l export maison. La reconstruction de fusion sert seulement lorsqu un bord ou une ouverture doit etre decoupe."
         }
+        (_, "deco_auto_place") => "Centrer et ajuster au panneau",
         (_, "deco_rotation") => "Rotation",
         (_, "deco_depth") => "Profondeur relief",
         (_, "deco_invert") => "Inverser heightmap",
         (_, "deco_remove_bg") => "Fond transparent / supprimer fond blanc",
         (_, "deco_resolution") => "Resolution heightmap",
-        (_, "deco_export_quality") => "Qualite export STL",
+        (_, "deco_export_quality") => "Qualite de fusion STL",
         (_, "deco_quality_low") => "Basse",
         (_, "deco_quality_medium") => "Moyenne",
         (_, "deco_quality_high") => "Haute",
         (_, "deco_quality_note") => {
-            "Une qualite plus haute garde plus de details STL, mais cree des fichiers plus lourds et des exports plus lents."
-        },
+            "Utilisee seulement si le STL doit etre reconstruit autour d un bord ou d une ouverture. Une qualite plus haute garde plus de details mais ralentit l export."
+        }
         (_, "deco_smooth") => "Auto smooth",
         (_, "deco_bevel") => "Intensite biseau / chanfrein",
         (_, "deco_threshold") => "Seuil anti-bruit",
@@ -3559,6 +3566,7 @@ fn add_imported_stl_basis(
     u_axis: Vec3,
     v_axis: Vec3,
     n_axis: Vec3,
+    base_embed: f64,
     clip_poly: Option<&[(f64, f64)]>,
     clip_holes: Option<&[Vec<(f64, f64)>]>,
 ) -> ImportedStlBuildStats {
@@ -3593,9 +3601,7 @@ fn add_imported_stl_basis(
     } else {
         raw_sy
     };
-    let sz = if d.lock_proportions {
-        fit_scale
-    } else if bd > 0.001 {
+    let sz = if bd > 0.001 {
         d.depth.max(0.1) / bd
     } else {
         1.0
@@ -3613,7 +3619,7 @@ fn add_imported_stl_basis(
             (vec3_axis(src, depth_src_axis) - bounds_min[depth_src_axis]) * sz
         } else {
             0.0
-        };
+        } - base_embed.max(0.0);
         (
             map_basis(origin, u_axis, v_axis, n_axis, rx, ry, local_z),
             rx,
@@ -3625,11 +3631,9 @@ fn add_imported_stl_basis(
         let (a, ax, ay) = map_vertex(src.a);
         let (b, bx, by) = map_vertex(src.b);
         let (cpt, cxp, cyp) = map_vertex(src.c);
-        let mx = (ax + bx + cxp) / 3.0;
-        let my = (ay + by + cyp) / 3.0;
         let tri2 = [(ax, ay), (bx, by), (cxp, cyp)];
         let inside = clip_poly
-            .map(|poly| point_in_poly_2d(mx, my, poly))
+            .map(|poly| tri2.iter().all(|(x, y)| point_in_poly_2d(*x, *y, poly)))
             .unwrap_or(true);
         let in_hole = clip_holes
             .map(|holes| {
@@ -3722,9 +3726,7 @@ fn add_imported_stl_heightfield_basis(
     } else {
         raw_sy
     };
-    let sz = if d.lock_proportions {
-        fit_scale
-    } else if bd > 0.001 {
+    let sz = if bd > 0.001 {
         d.depth.max(0.1) / bd
     } else {
         1.0
@@ -4161,14 +4163,46 @@ fn add_floor_panel(
             let hd = (g.floor_d as f32) / 2.0;
             let y0 = 0.0_f32;
             let y1 = p.t as f32;
-            let p000 = Vec3 { x: -hw, y: y0, z: -hd };
-            let p100 = Vec3 { x: hw, y: y0, z: -hd };
-            let p110 = Vec3 { x: hw, y: y1, z: -hd };
-            let p010 = Vec3 { x: -hw, y: y1, z: -hd };
-            let p001 = Vec3 { x: -hw, y: y0, z: hd };
-            let p101 = Vec3 { x: hw, y: y0, z: hd };
-            let p111 = Vec3 { x: hw, y: y1, z: hd };
-            let p011 = Vec3 { x: -hw, y: y1, z: hd };
+            let p000 = Vec3 {
+                x: -hw,
+                y: y0,
+                z: -hd,
+            };
+            let p100 = Vec3 {
+                x: hw,
+                y: y0,
+                z: -hd,
+            };
+            let p110 = Vec3 {
+                x: hw,
+                y: y1,
+                z: -hd,
+            };
+            let p010 = Vec3 {
+                x: -hw,
+                y: y1,
+                z: -hd,
+            };
+            let p001 = Vec3 {
+                x: -hw,
+                y: y0,
+                z: hd,
+            };
+            let p101 = Vec3 {
+                x: hw,
+                y: y0,
+                z: hd,
+            };
+            let p111 = Vec3 {
+                x: hw,
+                y: y1,
+                z: hd,
+            };
+            let p011 = Vec3 {
+                x: -hw,
+                y: y1,
+                z: hd,
+            };
             quad(mesh, p010, p110, p111, p011);
             quad(mesh, p001, p101, p100, p000);
         }
@@ -5963,16 +5997,7 @@ fn build_house_tris(p: &NichoirParams) -> Vec<Tri> {
     };
 
     let mut front = Vec::<Tri>::new();
-    add_facade_with_cutouts(
-        &mut front,
-        p,
-        &g,
-        p.t,
-        0.0,
-        base_y,
-        p.d / 2.0 - p.t,
-        &[],
-    );
+    add_facade_with_cutouts(&mut front, p, &g, p.t, 0.0, base_y, p.d / 2.0 - p.t, &[]);
     append_part(&mut front, 0.0, 0.0, -seam_eps);
 
     let mut back = Vec::<Tri>::new();
@@ -6005,7 +6030,16 @@ fn build_house_tris(p: &NichoirParams) -> Vec<Tri> {
     append_part(&mut roof_l, -seam_eps, seam_eps, 0.0);
 
     let mut roof_r = Vec::<Tri>::new();
-    add_roof_panel_with_holes(&mut roof_r, p, &g, false, 0.0, peak_y, -roof_len / 2.0, -ang);
+    add_roof_panel_with_holes(
+        &mut roof_r,
+        p,
+        &g,
+        false,
+        0.0,
+        peak_y,
+        -roof_len / 2.0,
+        -ang,
+    );
     append_part(&mut roof_r, seam_eps, seam_eps, 0.0);
 
     if !matches!(p.door, DoorMode::None) && p.door_panel {
@@ -6105,6 +6139,7 @@ struct ZipEntryReport {
 struct MeshReportPayload {
     house: MeshReport,
     parts: Vec<MeshReport>,
+    decorations: Vec<MeshReport>,
     zip_bytes: usize,
     zip_entries: Vec<ZipEntryReport>,
 }
@@ -6538,7 +6573,8 @@ fn wall_mount_receiver_tris(p: &NichoirParams, g: &GeometryPayload) -> Vec<Tri> 
     let receiver_radius = (m.receiver_w.min(m.receiver_h) * 0.18).clamp(8.0, 14.0);
     let outer = rounded_rect_profile(0.0, cy, m.receiver_w, m.receiver_h, receiver_radius, 10);
     let holes = wall_mount_receiver_holes(&m, cy);
-    if !add_extruded_shape_with_holes_z(&mut tris, &outer, &holes, m.receiver_t, 0.0, 0.0, 0.0, &[]) {
+    if !add_extruded_shape_with_holes_z(&mut tris, &outer, &holes, m.receiver_t, 0.0, 0.0, 0.0, &[])
+    {
         add_extruded_polygon_z(&mut tris, &outer, m.receiver_t, 0.0, 0.0, 0.0, 0.0);
     }
     add_dovetail_receiver_rails(&mut tris, &m, cy, m.receiver_t);
@@ -7008,6 +7044,7 @@ fn build_decor_tris_for_target_with_topology_guard(
             u,
             v,
             n,
+            0.0,
             clip_poly.as_deref(),
             Some(&clip_holes),
         ));
@@ -7061,13 +7098,16 @@ fn build_decor_preview_tris_for_target(
     build_decor_tris_for_target_with_topology_guard(p, g, key, false)
 }
 
-fn build_house_decor_tris_for_target(p: &NichoirParams, g: &GeometryPayload, key: &str) -> Vec<Tri> {
-    let tris = build_decor_preview_tris_for_target(p, g, key);
+fn build_house_decor_exact_tris_for_target(
+    p: &NichoirParams,
+    g: &GeometryPayload,
+    key: &str,
+) -> Vec<Tri> {
     let Some(d) = deco_for(p, key) else {
-        return tris;
+        return Vec::new();
     };
     if d.source_type != "stl" {
-        return tris;
+        return Vec::new();
     }
 
     let Some((origin, u, v, n)) = deco_basis_for_target(p, g, key, d) else {
@@ -7083,8 +7123,69 @@ fn build_house_decor_tris_for_target(p: &NichoirParams, g: &GeometryPayload, key
     } else {
         Vec::new()
     };
-    let mut fallback = Vec::new();
     let base_embed = p.t.min(1.2).max(0.35);
+    let mut exact = Vec::new();
+    add_imported_stl_basis(
+        &mut exact,
+        d,
+        origin,
+        u,
+        v,
+        n,
+        base_embed,
+        clip_poly.as_deref(),
+        Some(&clip_holes),
+    );
+    clean_tris(exact)
+}
+
+fn build_house_decor_scene_tris_for_target(
+    p: &NichoirParams,
+    g: &GeometryPayload,
+    key: &str,
+) -> Vec<Tri> {
+    let Some(d) = deco_for(p, key) else {
+        return Vec::new();
+    };
+    if d.source_type == "stl" {
+        return build_house_decor_exact_tris_for_target(p, g, key);
+    }
+    build_decor_preview_tris_for_target(p, g, key)
+}
+
+fn build_house_decor_tris_for_target(
+    p: &NichoirParams,
+    g: &GeometryPayload,
+    key: &str,
+) -> Vec<Tri> {
+    let Some(d) = deco_for(p, key) else {
+        return Vec::new();
+    };
+    if d.source_type != "stl" {
+        return build_decor_preview_tris_for_target(p, g, key);
+    }
+
+    let exact = build_house_decor_exact_tris_for_target(p, g, key);
+    if !exact.is_empty() && mesh_topology(&exact).is_watertight() {
+        return exact;
+    }
+
+    let Some((origin, u, v, n)) = deco_basis_for_target(p, g, key, d) else {
+        return Vec::new();
+    };
+    let clip_poly = if d.clip_to_panel {
+        deco_panel_clip_polygon(p, g, key, origin, u, v)
+    } else {
+        None
+    };
+    let clip_holes = if d.clip_to_panel || key == "front" {
+        deco_panel_clip_holes(p, g, key, origin, u, v)
+    } else {
+        Vec::new()
+    };
+    let base_embed = p.t.min(1.2).max(0.35);
+
+    let mut fallback = Vec::new();
     add_imported_stl_heightfield_basis(
         &mut fallback,
         d,
@@ -7099,10 +7200,6 @@ fn build_house_decor_tris_for_target(p: &NichoirParams, g: &GeometryPayload, key
     let fallback = clean_tris(fallback);
     if !fallback.is_empty() && mesh_topology(&fallback).is_watertight() {
         return fallback;
-    }
-
-    if !tris.is_empty() && mesh_topology(&tris).is_watertight() {
-        return tris;
     }
 
     Vec::new()
@@ -7163,6 +7260,35 @@ fn render_mesh_offset(
 ) -> RenderMesh {
     let mut vertices = Vec::with_capacity(tris.len() * 9);
     for t in tris {
+        for v in [t.a, t.b, t.c] {
+            vertices.push(v.x + dx);
+            vertices.push(v.y + dy);
+            vertices.push(v.z + dz);
+        }
+    }
+    RenderMesh {
+        key: key.to_string(),
+        color: color.to_string(),
+        vertices,
+    }
+}
+
+fn render_mesh_offset_limited(
+    key: &str,
+    color: &str,
+    tris: &[Tri],
+    dx: f32,
+    dy: f32,
+    dz: f32,
+    max_triangles: usize,
+) -> RenderMesh {
+    if max_triangles == 0 || tris.len() <= max_triangles {
+        return render_mesh_offset(key, color, tris, dx, dy, dz);
+    }
+    let mut vertices = Vec::with_capacity(max_triangles * 9);
+    for sample_index in 0..max_triangles {
+        let triangle_index = sample_index * tris.len() / max_triangles;
+        let t = &tris[triangle_index];
         for v in [t.a, t.b, t.c] {
             vertices.push(v.x + dx);
             vertices.push(v.y + dy);
@@ -7338,15 +7464,16 @@ fn build_scene_meshes(p: &NichoirParams) -> Vec<RenderMesh> {
     }
 
     for key in deco_target_keys() {
-        let tris = build_decor_preview_tris_for_target(p, &g, key);
+        let tris = build_house_decor_scene_tris_for_target(p, &g, key);
         if !tris.is_empty() {
-            out.push(render_mesh_offset(
+            out.push(render_mesh_offset_limited(
                 &format!("deco_{key}"),
                 "#e8a955",
                 &tris,
                 0.0,
                 0.0,
                 0.0,
+                DECO_SCENE_PREVIEW_MAX_TRIANGLES,
             ));
         }
     }
@@ -7484,10 +7611,22 @@ pub fn mesh_report_json(input: &str) -> String {
         .iter()
         .map(|(name, tris)| analyze_mesh(name, tris))
         .collect();
+    let decoration_reports = deco_target_keys()
+        .into_iter()
+        .filter_map(|key| {
+            let tris = build_house_decor_tris_for_target(&p, &g, key);
+            if tris.is_empty() {
+                None
+            } else {
+                Some(analyze_mesh(&format!("deco_{key}"), &tris))
+            }
+        })
+        .collect();
 
     ok_json(MeshReportPayload {
         house: analyze_mesh("maison_complete", &house_tris),
         parts: part_reports,
+        decorations: decoration_reports,
         zip_bytes: zip_payload.len(),
         zip_entries,
     })
@@ -7768,20 +7907,116 @@ pub fn render_app_html(input: &str) -> String {
             r#"<div id="wall-mount-options" class="subcontrols wall-mount-builder"><p class="control-note">{}</p><div class="field-group"><p>{}</p>{}{}{}</div><div class="field-group"><p>{}</p>{}{}{}</div><div class="field-group"><p>{}</p>{}{}{}{}{}{}</div></div>"#,
             html_escape(t(lang, "wall_mount_note")),
             html_escape(t(lang, "wall_mount_insert_plate")),
-            length_control(t(lang, "wall_mount_plate_w"), "wallMountPlateW", 30.0, 180.0, 1.0, p.wall_mount_plate_w, &p.unit),
-            length_control(t(lang, "wall_mount_plate_h"), "wallMountPlateH", 30.0, 180.0, 1.0, p.wall_mount_plate_h, &p.unit),
-            length_control(t(lang, "wall_mount_plate_t"), "wallMountPlateT", 4.0, 30.0, 1.0, p.wall_mount_plate_t, &p.unit),
+            length_control(
+                t(lang, "wall_mount_plate_w"),
+                "wallMountPlateW",
+                30.0,
+                180.0,
+                1.0,
+                p.wall_mount_plate_w,
+                &p.unit
+            ),
+            length_control(
+                t(lang, "wall_mount_plate_h"),
+                "wallMountPlateH",
+                30.0,
+                180.0,
+                1.0,
+                p.wall_mount_plate_h,
+                &p.unit
+            ),
+            length_control(
+                t(lang, "wall_mount_plate_t"),
+                "wallMountPlateT",
+                4.0,
+                30.0,
+                1.0,
+                p.wall_mount_plate_t,
+                &p.unit
+            ),
             html_escape(t(lang, "wall_mount_dovetail")),
-            length_control(t(lang, "wall_mount_joint_w"), "wallMountJointW", 12.0, 100.0, 1.0, p.wall_mount_joint_w, &p.unit),
-            length_control(t(lang, "wall_mount_joint_depth"), "wallMountJointDepth", 3.0, 30.0, 1.0, p.wall_mount_joint_depth, &p.unit),
-            length_control(t(lang, "wall_mount_tolerance"), "wallMountTolerance", 0.0, 3.0, 0.05, p.wall_mount_tolerance, &p.unit),
+            length_control(
+                t(lang, "wall_mount_joint_w"),
+                "wallMountJointW",
+                12.0,
+                100.0,
+                1.0,
+                p.wall_mount_joint_w,
+                &p.unit
+            ),
+            length_control(
+                t(lang, "wall_mount_joint_depth"),
+                "wallMountJointDepth",
+                3.0,
+                30.0,
+                1.0,
+                p.wall_mount_joint_depth,
+                &p.unit
+            ),
+            length_control(
+                t(lang, "wall_mount_tolerance"),
+                "wallMountTolerance",
+                0.0,
+                3.0,
+                0.05,
+                p.wall_mount_tolerance,
+                &p.unit
+            ),
             html_escape(t(lang, "wall_mount_receiver")),
-            length_control(t(lang, "wall_mount_receiver_w"), "wallMountReceiverW", 30.0, 180.0, 1.0, p.wall_mount_receiver_w, &p.unit),
-            length_control(t(lang, "wall_mount_receiver_h"), "wallMountReceiverH", 35.0, 200.0, 1.0, p.wall_mount_receiver_h, &p.unit),
-            length_control(t(lang, "wall_mount_receiver_t"), "wallMountReceiverT", 4.0, 30.0, 1.0, p.wall_mount_receiver_t, &p.unit),
-            length_control(t(lang, "wall_mount_screw_radius"), "wallMountScrewRadius", 1.0, 8.0, 0.1, p.wall_mount_screw_radius, &p.unit),
-            length_control(t(lang, "wall_mount_screw_spacing_h"), "wallMountScrewSpacingH", 10.0, 120.0, 1.0, p.wall_mount_screw_spacing_h, &p.unit),
-            length_control(t(lang, "wall_mount_screw_pos_v"), "wallMountScrewPosV", 8.0, 180.0, 1.0, p.wall_mount_screw_pos_v, &p.unit),
+            length_control(
+                t(lang, "wall_mount_receiver_w"),
+                "wallMountReceiverW",
+                30.0,
+                180.0,
+                1.0,
+                p.wall_mount_receiver_w,
+                &p.unit
+            ),
+            length_control(
+                t(lang, "wall_mount_receiver_h"),
+                "wallMountReceiverH",
+                35.0,
+                200.0,
+                1.0,
+                p.wall_mount_receiver_h,
+                &p.unit
+            ),
+            length_control(
+                t(lang, "wall_mount_receiver_t"),
+                "wallMountReceiverT",
+                4.0,
+                30.0,
+                1.0,
+                p.wall_mount_receiver_t,
+                &p.unit
+            ),
+            length_control(
+                t(lang, "wall_mount_screw_radius"),
+                "wallMountScrewRadius",
+                1.0,
+                8.0,
+                0.1,
+                p.wall_mount_screw_radius,
+                &p.unit
+            ),
+            length_control(
+                t(lang, "wall_mount_screw_spacing_h"),
+                "wallMountScrewSpacingH",
+                10.0,
+                120.0,
+                1.0,
+                p.wall_mount_screw_spacing_h,
+                &p.unit
+            ),
+            length_control(
+                t(lang, "wall_mount_screw_pos_v"),
+                "wallMountScrewPosV",
+                8.0,
+                180.0,
+                1.0,
+                p.wall_mount_screw_pos_v,
+                &p.unit
+            ),
         )
     } else {
         r#"<div id="wall-mount-options" class="subcontrols wall-mount-builder" hidden></div>"#
@@ -7997,13 +8232,15 @@ pub fn render_app_html(input: &str) -> String {
         let heightmap_controls = if is_stl_deco {
             let quality = deco_quality_key(active_deco.resolution);
             format!(
-                r#"<div class="field-group deco-quality-control">
+                r#"<button class="tool-button deco-auto-place" data-deco-auto-place type="button">{auto_place}</button>
+      <div class="field-group deco-quality-control">
         <p>{quality_label}</p>
         <div class="choices" role="group" aria-label="{quality_label}">
           {low}{medium}{high}
         </div>
         <p class="control-note">{quality_note}</p>
       </div>"#,
+                auto_place = html_escape(t(lang, "deco_auto_place")),
                 quality_label = html_escape(t(lang, "deco_export_quality")),
                 quality_note = html_escape(t(lang, "deco_quality_note")),
                 low = deco_quality_button(t(lang, "deco_quality_low"), 128.0, quality),
@@ -8961,6 +9198,7 @@ mod tests {
         assert!(html.contains("data-deco-quality=\"low\""));
         assert!(html.contains("data-deco-quality=\"medium\""));
         assert!(html.contains("data-deco-quality=\"high\""));
+        assert!(html.contains("data-deco-auto-place"));
     }
 
     #[test]
@@ -9306,7 +9544,7 @@ mod tests {
     }
 
     #[test]
-    fn imported_stl_lock_proportions_preserves_3d_ratio() {
+    fn imported_stl_depth_control_remains_independent_when_proportions_are_locked() {
         let data = test_box_stl_base64(test_vec3(0.0, 0.0, 0.0), test_vec3(10.0, 20.0, 2.0));
         let input = serde_json::json!({
             "door": "none",
@@ -9336,7 +9574,68 @@ mod tests {
 
         assert!((width - 50.0).abs() < 0.01, "width={width}");
         assert!((height - 100.0).abs() < 0.01, "height={height}");
-        assert!((depth - 10.0).abs() < 0.01, "depth={depth}");
+        assert!((depth - 20.0).abs() < 0.01, "depth={depth}");
+    }
+
+    #[test]
+    fn house_preview_and_export_preserve_and_embed_watertight_imported_stl() {
+        let data = test_box_stl_base64(test_vec3(0.0, 0.0, 0.0), test_vec3(10.0, 10.0, 4.0));
+        let input = serde_json::json!({
+            "door": "none",
+            "decos": {
+                "front": {
+                    "enabled": true,
+                    "sourceType": "stl",
+                    "sourceData": data,
+                    "mode": "stl",
+                    "w": 40,
+                    "h": 40,
+                    "depth": 6,
+                    "lockProportions": true,
+                    "clipToPanel": false
+                }
+            }
+        })
+        .to_string();
+
+        let p = parse_input(&input).expect("valid JSON should parse");
+        let g = GeometryPayload::from_p(&p);
+        let integrated = build_house_decor_tris_for_target(&p, &g, "front");
+        let (min, max) = stl_bounds(&integrated).expect("integrated decor bounds");
+        let scene = build_scene_meshes(&p);
+        let preview = scene
+            .iter()
+            .find(|mesh| mesh.key == "deco_front")
+            .expect("integrated decor should be visible in the scene");
+
+        assert_eq!(
+            integrated.len(),
+            12,
+            "the original watertight mesh should be preserved"
+        );
+        assert_eq!(preview.vertices.len() / 9, integrated.len());
+        assert!(mesh_topology(&integrated).is_watertight());
+        assert!(
+            min.z < (p.d / 2.0) as f32,
+            "decor base must overlap the front panel"
+        );
+        assert!(
+            max.z > (p.d / 2.0) as f32,
+            "decor relief must remain visible outside the panel"
+        );
+    }
+
+    #[test]
+    fn scene_renderer_limits_only_visual_triangles() {
+        let tris = test_box_tris(test_vec3(0.0, 0.0, 0.0), test_vec3(10.0, 10.0, 4.0));
+        let rendered = render_mesh_offset_limited("heavy", "#fff", &tris, 0.0, 0.0, 0.0, 5);
+
+        assert_eq!(tris.len(), 12, "the source mesh must remain untouched");
+        assert_eq!(
+            rendered.vertices.len() / 9,
+            5,
+            "only the scene LOD is bounded"
+        );
     }
 
     #[test]

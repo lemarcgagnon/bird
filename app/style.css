@@ -1799,6 +1799,10 @@ input[type="range"] {
   margin-top: 4px;
 }
 
+.deco-auto-place {
+  justify-self: start;
+}
+
 .deco-settings {
   margin-top: 10px;
 }

@@ -47,10 +47,13 @@ fichier localement avec Rust/WASM, puis consomme l'autorisation. PHP reste
 l'autorité pour l'identité, les crédits, les prix, les entitlements et les
 téléchargements de bibliothèque; il ne reçoit pas la géométrie lourde.
 
-Les STL importés par l'utilisateur sont validés puis visualisés en WebGL
-entièrement dans le navigateur. Pour la bibliothèque publique, PHP produit et
-met en cache quatre vues PNG (`iso`, `front`, `top`, `side`); ni l'original
-payant ni une géométrie échantillonnée ne traverse l'API de prévisualisation.
+Les STL importés par l'utilisateur restent entièrement dans le navigateur. Un
+Web Worker analyse les fichiers lourds et produit un LOD surfacique borné pour WebGL,
+tandis que les octets complets sont conservés pour la validation et l'export
+WASM; un LOD plus léger est utilisé pendant les interactions. Pour la
+bibliothèque publique, PHP produit et met en cache quatre vues
+PNG (`iso`, `front`, `top`, `side`); ni l'original payant ni une géométrie
+échantillonnée ne traverse l'API de prévisualisation.
 
 Les comptes utilisent un cookie HttpOnly SameSite, des mots de passe hachés et
 des sessions stockées par le backend local. SMTP sert à livrer les codes de

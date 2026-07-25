@@ -142,3 +142,4 @@ avant le contenu à 320 px.
 | 2026-07-25 | Plan | Création après audit HIG | — | Lots 1 à 8 ouverts |
 | 2026-07-25 | 1 | Notices admin typées succès/danger avec `role="status"`/`role="alert"` et variantes CSS | `php -l`; curl notices succès/erreur et login admin; `test-auth-security.sh` | Lots 2 à 8 |
 | 2026-07-25 | 2 | Textes petits et boutons sur accent passés à `--accent-strong` (5,92:1); `--accent` conservé pour grands textes et bordures | Calculs de contraste; screenshots admin/accueil; `test-accessibility-mobile.sh` | Lots 3 à 8 |
+| 2026-07-25 | 3 | `overflow-wrap` et taille réduite des valeurs de `.client-summary` | Screenshot fiche client avec email long | Lots 4 à 8 |

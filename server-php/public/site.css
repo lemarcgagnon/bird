@@ -2099,6 +2099,15 @@ button {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.client-summary .stat {
+  min-width: 0;
+}
+
+.client-summary .stat strong {
+  overflow-wrap: anywhere;
+  font-size: 20px;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;

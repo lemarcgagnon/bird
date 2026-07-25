@@ -148,7 +148,7 @@ footer nav {
 }
 
 .lang-pair a[aria-current="true"] {
-  background: var(--accent);
+  background: var(--accent-strong);
   color: #fffaf1;
 }
 
@@ -167,7 +167,7 @@ footer nav {
 
 .button-link,
 .primary {
-  background: var(--accent);
+  background: var(--accent-strong);
   color: #fffaf1;
 }
 
@@ -203,7 +203,7 @@ footer nav {
 
 .secondary {
   background: transparent;
-  color: var(--accent);
+  color: var(--accent-strong);
 }
 
 main {
@@ -633,7 +633,7 @@ article h2 {
 }
 
 .eyebrow {
-  color: var(--accent);
+  color: var(--accent-strong);
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 1px;
@@ -1253,7 +1253,7 @@ article strong,
   padding: 4px 8px;
   border-color: var(--line);
   background: #fffdf8;
-  color: var(--accent);
+  color: var(--accent-strong);
   font-size: 12px;
   line-height: 1;
 }
@@ -1542,13 +1542,13 @@ article strong,
   padding: 0 11px;
   border: 1px solid var(--line);
   border-radius: 7px;
-  color: var(--accent);
+  color: var(--accent-strong);
   text-decoration: none;
 }
 
 .tab-nav a.active {
-  border-color: var(--accent);
-  background: var(--accent);
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
   color: #fffaf1;
 }
 
@@ -1618,12 +1618,12 @@ article strong,
   min-height: 34px;
   border-color: var(--line);
   background: transparent;
-  color: var(--accent);
+  color: var(--accent-strong);
 }
 
 .modal-tab-nav button.active {
-  border-color: var(--accent);
-  background: var(--accent);
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
   color: #fffaf1;
 }
 

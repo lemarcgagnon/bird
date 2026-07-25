@@ -36,6 +36,10 @@ fichiers lourds.
 - [`bin/migrate.php`](bin/migrate.php) et
   [`bin/run-retention-cleanup.php`](bin/run-retention-cleanup.php) : commandes
   CLI packagées, jamais routes web.
+- Hors production, les pages de connexion affichent une bascule
+  Utilisateur/Admin avec identifiants en placeholder et remplissage en un clic;
+  valeurs via `NICHOIR_DEV_USER_EMAIL`, `NICHOIR_DEV_USER_PASSWORD` et
+  `NICHOIR_DEV_ADMIN_PASSWORD`, le compte client devant exister en base locale.
 
 ## Fichiers repères
 

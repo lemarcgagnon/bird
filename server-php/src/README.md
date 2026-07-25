@@ -33,6 +33,9 @@ l'hébergement cible.
   sécurité.
 - Helpers Stripe et bibliothèque : opérations appelées par le front controller
   et les actions admin.
+- `dev_login_credentials()` / `dev_field_placeholder()` / `dev_login_panel()` :
+  connexion locale avec bascule Utilisateur/Admin, jamais rendue en production;
+  valeurs surchargeables via `NICHOIR_DEV_USER_*` / `NICHOIR_DEV_ADMIN_PASSWORD`.
 
 ## Fichiers repères
 
@@ -85,6 +88,8 @@ l'hébergement cible.
 - Les jetons de récupération utilisent le même générateur cryptographique que
   les sessions, sont hachés en base et revendiqués atomiquement avant tout
   changement de mot de passe.
+- Les identifiants de démonstration des pages de connexion ne s'affichent que
+  hors production afin de ne rien exposer dans l'artefact.
 
 ## Avant de modifier
 
@@ -96,6 +101,7 @@ l'hébergement cible.
 - Maintenir les branches SQLite et MySQL ensemble.
 - Invalider les liens de récupération lors de tout changement de mot de passe,
   courriel ou état du compte.
+- Documenter toute nouvelle clé de notice admin dans `admin_notice_message()`.
 - Rejouer le test spécialisé du domaine et le gate complet si plusieurs
   modules sont couplés.
 
@@ -108,5 +114,7 @@ l'hébergement cible.
   de récupération.
 - Ne pas rendre publique une valeur de configuration privée ou un chemin
   d'original.
+- Ne jamais rendre le panneau de connexion développement ou un identifiant de
+  démonstration lorsque `NICHOIR_ENV=production`.
 - Ne pas transformer `pages.php` en nouveau module monolithique; il reste un
   include de compatibilité.

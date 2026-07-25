@@ -1209,7 +1209,7 @@ function render_admin_login_page(): void
     $form = $configured
         ? '<form class="client-form" method="post" action="' . h(admin_login_path()) . '">
             ' . admin_csrf_input() . '
-            <label><span>Mot de passe admin</span><input type="password" name="password" autocomplete="current-password" required autofocus></label>
+            <label><span>Mot de passe admin</span><input type="password" name="password" autocomplete="current-password"' . dev_field_placeholder('admin_password') . ' required autofocus></label>
             <button type="submit">Se connecter</button>
           </form>'
         : '<p>Configure `NICHOIR_ADMIN_PASSWORD_HASH` cote serveur avant d ouvrir le back-office.</p>';
@@ -1219,6 +1219,7 @@ function render_admin_login_page(): void
         <h1>Connexion admin</h1>
         <p>Acces reserve aux administrateurs.</p>
       </section>
+' . dev_login_panel('admin') . '
       <section class="panel account-panel">
         ' . $message . $form . '
       </section>
@@ -1260,6 +1261,47 @@ function admin_notice_message(string $notice): string
         'mot_de_passe_modifie' => 'Mot de passe modifie. Toutes les sessions client ont ete revoquees et une confirmation a ete envoyee.',
         'mot_de_passe_modifie_email_erreur' => 'Mot de passe modifie et sessions revoquees, mais la confirmation courriel n a pas pu etre envoyee. Verifie SMTP.',
         'mot_de_passe_erreur' => 'Le mot de passe client n a pas pu etre modifie.',
+        'mot_de_passe_invalide' => 'Nouveau mot de passe invalide: 8 a 200 caracteres.',
+        'client_cree' => 'Compte client cree.',
+        'client_supprime' => 'Compte client supprime.',
+        'client_introuvable' => 'Compte client introuvable.',
+        'client_invalide' => 'Identifiant client invalide.',
+        'creation_erreur' => 'Creation du compte client refusee.',
+        'creation_invalide' => 'Donnees de creation du compte invalides.',
+        'confirmation_requise' => 'Confirmation requise pour cette action.',
+        'action_inconnue' => 'Action admin inconnue.',
+        'profil_modifie' => 'Profil client mis a jour.',
+        'profil_invalide' => 'Donnees de profil invalides.',
+        'profil_erreur' => 'Mise a jour du profil client refusee.',
+        'suppression_erreur' => 'Suppression du compte client refusee.',
+        'statut_modifie' => 'Statut du compte client mis a jour.',
+        'statut_invalide' => 'Statut de compte invalide.',
+        'abonnement_modifie' => 'Abonnement client mis a jour.',
+        'abonnement_invalide' => 'Abonnement invalide.',
+        'erreur_abonnement' => 'Mise a jour de l abonnement refusee.',
+        'credits_ajustes' => 'Credits client ajustes.',
+        'delta_zero' => 'Ajustement refuse: le delta de credits doit etre non nul.',
+        'erreur_credits' => 'Ajustement de credits refuse.',
+        'ticket_modifie' => 'Ticket mis a jour.',
+        'ticket_ferme' => 'Ticket ferme avant reponse.',
+        'ticket_introuvable' => 'Ticket introuvable.',
+        'reponse_ticket_envoyee' => 'Reponse au ticket envoyee.',
+        'message_ticket_invalide' => 'Message de reponse invalide.',
+        'meta_ticket_invalide' => 'Priorite ou assignation de ticket invalide.',
+        'statut_ticket_modifie' => 'Statut du ticket mis a jour.',
+        'statut_ticket_invalide' => 'Statut de ticket invalide.',
+        'erreur_ticket' => 'Action ticket refusee.',
+        'smtp_modifie' => 'Reglages email mis a jour.',
+        'smtp_invalide' => 'Reglages SMTP invalides.',
+        'smtp_champs_requis' => 'Renseigne tous les champs SMTP requis.',
+        'email_test_envoye' => 'Email de test envoye.',
+        'email_test_erreur' => 'Envoi de l email de test refuse. Verifie les reglages SMTP et les logs.',
+        'email_test_invalide' => 'Destinataire du test email invalide.',
+        'db_modifie' => 'Reglages de base de donnees mis a jour.',
+        'db_connexion_ok' => 'Connexion MySQL reussie.',
+        'db_connexion_erreur' => 'Connexion MySQL refusee. Verifie les parametres.',
+        'db_champs_requis' => 'Renseigne tous les champs MySQL requis.',
+        'db_sqlite_requis' => 'Chemin SQLite requis.',
     ];
     return $messages[$notice] ?? $notice;
 }

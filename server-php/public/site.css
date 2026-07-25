@@ -1688,6 +1688,18 @@ article strong,
   color: var(--accent-strong);
 }
 
+.notice.success {
+  border-color: #2f6b3a;
+  background: color-mix(in srgb, #2f6b3a 10%, var(--panel));
+  color: #245429;
+}
+
+.notice.danger {
+  border-color: #9f2f2f;
+  background: color-mix(in srgb, #9f2f2f 10%, var(--panel));
+  color: #7a2424;
+}
+
 .admin-create-form,
 .admin-directory-form,
 .admin-actions form {

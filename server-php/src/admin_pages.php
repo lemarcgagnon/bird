@@ -1226,6 +1226,16 @@ function render_admin_login_page(): void
     ', admin_login_path(), $configured ? 200 : 503);
 }
 
+function admin_notice_tone(string $notice): string
+{
+    foreach (['erreur', 'error', 'invalide', 'invalid', 'refuse', 'reserves', 'zero', 'requise', 'inconnue', 'introuvable', 'champs_requis', 'kept', 'failed'] as $marker) {
+        if (str_contains($notice, $marker)) {
+            return 'danger';
+        }
+    }
+    return 'success';
+}
+
 function admin_notice_message(string $notice): string
 {
     if ($notice === 'library_uploaded') {
@@ -1439,7 +1449,7 @@ function render_admin_page(): void
 	          <button type="submit">Se deconnecter</button>
 	        </form>
 	      </section>
-      ' . ($notice !== '' ? '<p class="notice">' . h(admin_notice_message($notice)) . '</p>' : '') . '
+      ' . ($notice !== '' ? '<p class="notice ' . admin_notice_tone($notice) . '" role="' . (admin_notice_tone($notice) === 'danger' ? 'alert' : 'status') . '">' . h(admin_notice_message($notice)) . '</p>' : '') . '
       <section class="metrics">
         <div><span>Clients</span><strong>' . $summary['users'] . '</strong></div>
         <div><span>Credits totaux</span><strong>' . $summary['credits'] . '</strong></div>

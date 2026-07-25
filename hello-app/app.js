@@ -2,6 +2,7 @@ import init, { hello_world } from '../hello-wasm/pkg/hello_wasm.js';
 
 const APP_ID = document.documentElement.dataset.appId;
 const PRODUCT_CODE = 'hello_world';
+const LANG_KEY = 'nichoir-lang';
 const root = document.documentElement;
 const button = document.querySelector('[data-write-button]');
 const status = document.querySelector('[data-status]');
@@ -10,6 +11,54 @@ const costNode = document.querySelector('[data-product-cost]');
 let currentUser = null;
 let productCost = null;
 let wasmReady = false;
+
+const I18N = {
+  fr: {
+    hello_reservation_pending: 'Réservation de {cost} crédit{cost,plural}…',
+    hello_credits_consumed: '{cost} crédit{cost,plural} consommé{cost,plural}.',
+    hello_login_required: 'Connecte-toi au compte partagé pour utiliser cette app.',
+    hello_insufficient_credits: 'Crédits utilisables insuffisants.',
+    hello_write_denied: 'Écriture refusée : {message}',
+    hello_ready: 'Prêt à écrire avec le portefeuille partagé.',
+    hello_login_prompt: 'Connecte-toi pour écrire Hello World.',
+    hello_init_failed: 'Initialisation impossible : {message}',
+  },
+  en: {
+    hello_reservation_pending: 'Reserving {cost} credit{cost,plural}...',
+    hello_credits_consumed: '{cost} credit{cost,plural} consumed.',
+    hello_login_required: 'Sign in to the shared account to use this app.',
+    hello_insufficient_credits: 'Insufficient usable credits.',
+    hello_write_denied: 'Write denied: {message}',
+    hello_ready: 'Ready to write with the shared wallet.',
+    hello_login_prompt: 'Sign in to write Hello World.',
+    hello_init_failed: 'Initialization failed: {message}',
+  },
+};
+
+function normalizeLang(lang) {
+  return ['fr', 'en'].includes(lang) ? lang : 'fr';
+}
+
+function currentLang() {
+  const urlLang = new URLSearchParams(window.location.search).get('lang');
+  if (urlLang === 'fr' || urlLang === 'en') return urlLang;
+  const stored = localStorage.getItem(LANG_KEY);
+  if (stored === 'fr' || stored === 'en') return stored;
+  return (navigator.language || '').toLowerCase().startsWith('en') ? 'en' : 'fr';
+}
+
+function tr(key, vars = {}) {
+  const lang = normalizeLang(currentLang());
+  const table = I18N[lang] || I18N.fr;
+  const fallback = I18N.fr[key] || key;
+  let count = 1;
+  if (Object.prototype.hasOwnProperty.call(vars, 'cost')) {
+    count = Number(vars.cost) || 0;
+  }
+  return String(table[key] || fallback)
+    .replace(/\{cost,plural\}/g, count === 1 ? '' : 's')
+    .replace(/\{(\w+)\}/g, (_, name) => String(vars[name] ?? ''));
+}
 
 function isLocalHostname(hostname) {
   const value = String(hostname || '').replace(/^\[|\]$/g, '').toLowerCase();
@@ -122,7 +171,7 @@ async function writeHelloWorld() {
   button.disabled = true;
   output.textContent = '';
   try {
-    setStatus(`Réservation de ${productCost} crédit${productCost === 1 ? '' : 's'}…`);
+    setStatus(tr('hello_reservation_pending', { cost: productCost }));
     await apiRequest('/api/exports/quote', {
       method: 'POST',
       body: JSON.stringify({ app_id: APP_ID, product_code: PRODUCT_CODE }),
@@ -144,18 +193,18 @@ async function writeHelloWorld() {
     authorization = '';
     applyWallet(consumed);
     output.textContent = message;
-    setStatus(`${consumed.cost} crédit${consumed.cost === 1 ? '' : 's'} consommé${consumed.cost === 1 ? '' : 's'}.`, 'success');
+    setStatus(tr('hello_credits_consumed', { cost: consumed.cost }), 'success');
   } catch (error) {
     await cancelAuthorization(authorization);
     if (error instanceof ApiError && error.statusCode === 401) {
       currentUser = null;
-      setStatus('Connecte-toi au compte partagé pour utiliser cette app.', 'error');
+      setStatus(tr('hello_login_required'), 'error');
     } else if (error instanceof ApiError && error.message === 'insufficient_credits') {
       applyWallet(error.payload);
-      setStatus('Crédits utilisables insuffisants.', 'error');
+      setStatus(tr('hello_insufficient_credits'), 'error');
     } else {
       console.error(error);
-      setStatus(`Écriture refusée : ${error.message || error}`, 'error');
+      setStatus(tr('hello_write_denied', { message: error.message || error }), 'error');
     }
   } finally {
     setButtonState();
@@ -170,8 +219,8 @@ try {
   wasmReady = true;
   root.dataset.wasmReady = 'true';
   await loadCommercialState();
-  setStatus(currentUser ? 'Prêt à écrire avec le portefeuille partagé.' : 'Connecte-toi pour écrire Hello World.');
+  setStatus(currentUser ? tr('hello_ready') : tr('hello_login_prompt'));
 } catch (error) {
   console.error(error);
-  setStatus(`Initialisation impossible : ${error.message || error}`, 'error');
+  setStatus(tr('hello_init_failed', { message: error.message || error }), 'error');
 }

@@ -209,7 +209,7 @@ function render_pricing_page(): void
 	      <section class="pricing-grid">
 	        <article class="pricing-card">
 	          <span class="plan-badge">' . h(page_t('pricing_credits_label', $lang)) . '</span>
-	          <h2>Credits</h2>
+	          <h2>' . h(page_t('pricing_credits_title', $lang)) . '</h2>
 	          <strong>' . h(page_t('pricing_credits_price', $lang)) . '</strong>
 	          <span class="pricing-period">' . h(page_t('pricing_one_time', $lang)) . '</span>
 	          <p>' . h(page_t('pricing_credits_body', $lang)) . '</p>
@@ -222,7 +222,7 @@ function render_pricing_page(): void
 	        </article>
 	        <article class="pricing-card featured">
 	          <span class="plan-badge">' . h(page_t('pricing_atelier_label', $lang)) . '</span>
-	          <h2>Atelier</h2>
+	          <h2>' . h(page_t('pricing_atelier_title', $lang)) . '</h2>
 	          <strong>' . h(page_t('pricing_atelier_price', $lang)) . '</strong>
 	          <span class="pricing-period">' . h(page_t('pricing_per_billing_period', $lang)) . '</span>
 	          <p>' . h(page_t('pricing_atelier_body', $lang)) . '</p>
@@ -235,7 +235,7 @@ function render_pricing_page(): void
 	        </article>
 	        <article class="pricing-card">
 	          <span class="plan-badge">' . h(page_t('pricing_pro_label', $lang)) . '</span>
-	          <h2>Pro</h2>
+	          <h2>' . h(page_t('pricing_pro_title', $lang)) . '</h2>
 	          <strong>' . h(page_t('pricing_pro_price', $lang)) . '</strong>
 	          <span class="pricing-period">' . h(page_t('pricing_per_billing_period', $lang)) . '</span>
 	          <p>' . h(page_t('pricing_pro_body', $lang)) . '</p>
@@ -314,45 +314,29 @@ function render_library_page(): void
           const prefix = "[nichoir library user]";
           const log = (message, details = {}) => console.log(prefix, message, details);
           const lang = ' . json_encode($lang) . ';
-          const labels = lang === "en"
-            ? {
-                empty: "No library STL is available yet.",
-                load_error: "Unable to load the library.",
-                download: "Download STL",
-                credits: "credits",
-                cost: "Cost",
-                size: "Size",
-                downloads: "Downloads",
-                authorize_error: "Download refused",
-                insufficient: "Not enough credits. Open your account to add credits.",
-                started: "Download started. Import the STL from your computer in the app decoration panel.",
-                preview: "Detailed preview",
-                preview_loading: "Loading preview...",
-                preview_error: "Preview unavailable",
-                view_iso: "Isometric",
-                view_front: "Front",
-                view_top: "Top",
-                view_side: "Side"
-              }
-            : {
-                empty: "Aucun STL de librairie disponible pour le moment.",
-                load_error: "Impossible de charger la librairie.",
-                download: "Telecharger STL",
-                credits: "credits",
-                cost: "Cout",
-                size: "Taille",
-                downloads: "Telechargements",
-                authorize_error: "Telechargement refuse",
-                insufficient: "Credits insuffisants. Ouvre ton compte pour ajouter des credits.",
-                started: "Telechargement lance. Importe ensuite le STL depuis ton ordinateur dans le panneau Decor de l app.",
-                preview: "Apercu detaille",
-                preview_loading: "Chargement de l apercu...",
-                preview_error: "Apercu indisponible",
-                view_iso: "Isometrique",
-                view_front: "Face",
-                view_top: "Haut",
-                view_side: "Cote"
-              };
+          const labels = ' . json_encode([
+            'empty' => page_t('library_empty', $lang),
+            'load_error' => page_t('library_load_error', $lang),
+            'download' => page_t('library_download', $lang),
+            'credits' => page_t('library_credits', $lang),
+            'cost' => page_t('library_cost', $lang),
+            'size' => page_t('library_size', $lang),
+            'downloads' => page_t('library_downloads', $lang),
+            'authorize_error' => page_t('library_authorize_error', $lang),
+            'insufficient' => page_t('library_insufficient', $lang),
+            'started' => page_t('library_started', $lang),
+            'preview' => page_t('library_preview', $lang),
+            'preview_loading' => page_t('library_preview_loading', $lang),
+            'preview_error' => page_t('library_preview_error', $lang),
+            'view_iso' => page_t('library_view_iso', $lang),
+            'view_front' => page_t('library_view_front', $lang),
+            'view_top' => page_t('library_view_top', $lang),
+            'view_side' => page_t('library_view_side', $lang),
+            'unit_mb' => page_t('unit_mb', $lang),
+            'unit_kb' => page_t('unit_kb', $lang),
+            'unit_b' => page_t('unit_b', $lang),
+            'library_image_preview' => page_t('library_image_preview', $lang),
+          ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . ';
           const grid = document.querySelector("[data-library-grid]");
           const message = document.querySelector("[data-library-message]");
           const modal = document.querySelector("[data-library-preview-modal]");
@@ -365,9 +349,9 @@ function render_library_page(): void
           const esc = (value) => String(value ?? "").replace(/[&<>"\']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "\'": "&#39;" }[ch]));
           const fmtBytes = (bytes) => {
             const value = Number(bytes || 0);
-            if (value >= 1048576) return `${(value / 1048576).toFixed(1)} Mo`;
-            if (value >= 1024) return `${Math.round(value / 1024)} Ko`;
-            return `${value} o`;
+            if (value >= 1048576) return `${(value / 1048576).toFixed(1)} ${labels.unit_mb}`;
+            if (value >= 1024) return `${Math.round(value / 1024)} ${labels.unit_kb}`;
+            return `${value} ${labels.unit_b}`;
           };
           async function api(path, options = {}) {
             const res = await fetch(path, {
@@ -398,7 +382,7 @@ function render_library_page(): void
                 if (String(item.media_type || item.file_ext || "").toLowerCase() === "stl") {
                   return `<button type="button" class="library-preview-trigger" data-library-preview="${esc(item.id)}" aria-label="${esc(labels.preview)} ${label}"><img class="library-thumbnail" src="${esc(item.thumbnail_url)}" alt="" loading="lazy"></button>`;
                 }
-                return `<img class="library-thumbnail" src="${esc(item.thumbnail_url)}" alt="Preview ${label}" loading="lazy">`;
+                return `<img class="library-thumbnail" src="${esc(item.thumbnail_url)}" alt="${esc(labels.library_image_preview.replace("{label}", label))}" loading="lazy">`;
               };
               grid.innerHTML = items.map((item) => `
                 <article class="library-card">
@@ -649,7 +633,7 @@ function render_contact_page(): void
         <form class="client-form" method="post" action="' . h(page_path_with_lang('/contact', $lang)) . '">
           ' . $successHtml . $errorHtml . '
           <input type="hidden" name="csrf_token" value="' . h(contact_csrf_token()) . '">
-          <label class="honeypot" aria-hidden="true"><span>Website</span><input type="text" name="website" tabindex="-1" autocomplete="off"></label>
+          <label class="honeypot" aria-hidden="true"><span>' . h(page_t('honeypot_label', $lang)) . '</span><input type="text" name="website" tabindex="-1" autocomplete="off"></label>
           <label><span>' . h(page_t('contact_name', $lang)) . '</span><input name="name" type="text" maxlength="120" value="' . h((string) ($old['name'] ?? '')) . '"></label>
           <label><span>' . h(page_t('email', $lang)) . '</span><input name="email" type="email" maxlength="254" required value="' . h((string) ($old['email'] ?? '')) . '"></label>
           <label><span>' . h(page_t('contact_subject', $lang)) . '</span><input name="subject" type="text" maxlength="140" required value="' . h((string) ($old['subject'] ?? '')) . '"></label>

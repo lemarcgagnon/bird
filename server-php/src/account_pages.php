@@ -76,11 +76,14 @@ function render_account_page(): void
         'reply_denied' => page_t('reply_denied', $lang),
         'status_denied' => page_t('status_denied', $lang),
         'status' => page_t('status', $lang),
+        'status_active' => page_t('status_active', $lang),
         'archived' => page_t('archived', $lang),
         'priority' => page_t('priority', $lang),
+        'priority_normal' => page_t('priority_normal', $lang),
         'updated' => page_t('updated', $lang),
         'support' => page_t('support', $lang),
-        'client' => 'Client',
+        'pdf' => page_t('pdf', $lang),
+        'client' => page_t('role_client', $lang),
         'activation_unavailable' => page_t('activation_unavailable', $lang),
         'activation_failed' => page_t('activation_failed', $lang),
         'too_many_requests' => page_t('too_many_requests', $lang),
@@ -135,7 +138,7 @@ function render_account_page(): void
 	            <h2>' . h(page_t('create_account', $lang)) . '</h2>
 	            <form class="client-form" data-register-form>
 	              <label><span>' . h(page_t('name', $lang)) . '</span><input name="display_name" type="text" maxlength="120"></label>
-	              <label><span>' . h(page_t('email', $lang)) . '</span><input name="email" type="email" placeholder="client@example.com" required></label>
+	              <label><span>' . h(page_t('email', $lang)) . '</span><input name="email" type="email" placeholder="' . h(page_t('email_placeholder', $lang)) . '" required></label>
 	              <label><span>' . h(page_t('password', $lang)) . '</span><input name="password" type="password" minlength="8" maxlength="200" required></label>
 	              <button type="submit">' . h(page_t('create_account', $lang)) . '</button>
 	            </form>
@@ -143,7 +146,7 @@ function render_account_page(): void
 	          <div class="panel">
 	            <h2>' . h(page_t('activation', $lang)) . '</h2>
 	            <form class="client-form" data-activation-form>
-	              <label><span>' . h(page_t('email', $lang)) . '</span><input name="email" type="email" placeholder="client@example.com" required></label>
+	              <label><span>' . h(page_t('email', $lang)) . '</span><input name="email" type="email" placeholder="' . h(page_t('email_placeholder', $lang)) . '" required></label>
 	              <label><span>' . h(page_t('code', $lang)) . '</span><input name="code" type="text" inputmode="numeric" minlength="6" maxlength="6" autocomplete="one-time-code" required></label>
 	              <div class="form-actions">
 	                <button type="submit">' . h(page_t('activate', $lang)) . '</button>
@@ -236,20 +239,20 @@ function render_account_page(): void
 
         <section class="panel">
 	          <h2>' . h(page_t('library_download_history', $lang)) . '</h2>
-	          <div class="table-wrap"><table><thead><tr><th>ID</th><th>' . h(page_t('file', $lang)) . '</th><th>' . h(page_t('cost', $lang)) . '</th><th>' . h(page_t('status', $lang)) . '</th><th>' . h(page_t('date', $lang)) . '</th></tr></thead><tbody data-library-download-rows><tr><td colspan="5">' . h(page_t('not_connected', $lang)) . '.</td></tr></tbody></table></div>
+	          <div class="table-wrap"><table><thead><tr><th>' . h(page_t('id', $lang)) . '</th><th>' . h(page_t('file', $lang)) . '</th><th>' . h(page_t('cost', $lang)) . '</th><th>' . h(page_t('status', $lang)) . '</th><th>' . h(page_t('date', $lang)) . '</th></tr></thead><tbody data-library-download-rows><tr><td colspan="5">' . h(page_t('not_connected', $lang)) . '.</td></tr></tbody></table></div>
         </section>
 
         <section class="account-grid">
         <div class="panel">
 	          <h2>' . h(page_t('subscription', $lang)) . '</h2>
 	          <div class="client-summary compact">
-	            <div class="stat"><span>Plan</span><strong data-billing-plan>' . h(page_t('none', $lang)) . '</strong></div>
+	            <div class="stat"><span>' . h(page_t('plan', $lang)) . '</span><strong data-billing-plan>' . h(page_t('none', $lang)) . '</strong></div>
 	            <div class="stat"><span>' . h(page_t('status', $lang)) . '</span><strong data-billing-status>' . h(page_t('none', $lang)) . '</strong></div>
 	            <div class="stat"><span>' . h(page_t('period_end', $lang)) . '</span><strong data-billing-period>-</strong></div>
 	          </div>
 	        </div>
 	        <div class="panel">
-	          <h2>Stripe</h2>
+	          <h2>' . h(page_t('stripe_title', $lang)) . '</h2>
 	          <p>' . h(page_t('stripe_body', $lang)) . '</p>
           <div class="form-actions billing-actions" aria-describedby="billing-offer-help">
             <button type="button" data-billing-offer="credits"' . $topUpDisabled . '>' . h($topUpLabel) . '</button>
@@ -265,7 +268,7 @@ function render_account_page(): void
 
         <section class="panel">
 	          <h2>' . h(page_t('invoices_payments', $lang)) . '</h2>
-	          <div class="table-wrap"><table><thead><tr><th>ID</th><th>' . h(page_t('amount', $lang)) . '</th><th>' . h(page_t('status', $lang)) . '</th><th>' . h(page_t('description', $lang)) . '</th><th>' . h(page_t('invoice', $lang)) . '</th><th>' . h(page_t('date', $lang)) . '</th></tr></thead><tbody data-payment-rows><tr><td colspan="6">' . h(page_t('not_connected', $lang)) . '.</td></tr></tbody></table></div>
+	          <div class="table-wrap"><table><thead><tr><th>' . h(page_t('id', $lang)) . '</th><th>' . h(page_t('amount', $lang)) . '</th><th>' . h(page_t('status', $lang)) . '</th><th>' . h(page_t('description', $lang)) . '</th><th>' . h(page_t('invoice', $lang)) . '</th><th>' . h(page_t('date', $lang)) . '</th></tr></thead><tbody data-payment-rows><tr><td colspan="6">' . h(page_t('not_connected', $lang)) . '.</td></tr></tbody></table></div>
         </section>
       </section>
 
@@ -286,7 +289,7 @@ function render_account_page(): void
 	          </form>
 	          <div class="support-inbox">
 	            <h3>' . h(page_t('my_requests', $lang)) . '</h3>
-	            <div class="table-wrap"><table><thead><tr><th>ID</th><th>' . h(page_t('subject', $lang)) . '</th><th>' . h(page_t('status', $lang)) . '</th><th>' . h(page_t('priority', $lang)) . '</th><th>' . h(page_t('updated', $lang)) . '</th><th></th></tr></thead><tbody data-ticket-rows><tr><td colspan="6">' . h(page_t('not_connected', $lang)) . '.</td></tr></tbody></table></div>
+	            <div class="table-wrap"><table><thead><tr><th>' . h(page_t('id', $lang)) . '</th><th>' . h(page_t('subject', $lang)) . '</th><th>' . h(page_t('status', $lang)) . '</th><th>' . h(page_t('priority', $lang)) . '</th><th>' . h(page_t('updated', $lang)) . '</th><th></th></tr></thead><tbody data-ticket-rows><tr><td colspan="6">' . h(page_t('not_connected', $lang)) . '.</td></tr></tbody></table></div>
 	            <div class="ticket-detail" data-ticket-detail hidden>
               <div class="ticket-detail-header">
                 <div>
@@ -308,7 +311,7 @@ function render_account_page(): void
 	      <section class="tab-panel grid" id="account-app" data-tab-panel role="tabpanel" aria-labelledby="tab-account-app" hidden>
 	        ' . $appChoices . '
 	        <article><h2>' . h(page_t('master_server', $lang)) . '</h2><p>' . h(page_t('master_server_body', $lang)) . '</p></article>
-	        <article><h2>Stripe</h2><p>' . h(page_t('stripe_webhook_body', $lang)) . '</p></article>
+	        <article><h2>' . h(page_t('stripe_title', $lang)) . '</h2><p>' . h(page_t('stripe_webhook_body', $lang)) . '</p></article>
 	      </section>
 	      </div>
 ' : '') . '
@@ -452,7 +455,7 @@ function render_account_page(): void
             return;
           }
           setAccountDashboardVisible(true);
-          setText("[data-account-state]", account.user.status || "active");
+          setText("[data-account-state]", account.user.status || t("status_active"));
           setText("[data-account-email]", account.user.email);
           setText("[data-account-credits-total]", account.user.credits_total ?? account.user.credits ?? 0);
           setText("[data-account-credits-reserved]", account.user.credits_reserved ?? 0);
@@ -475,11 +478,11 @@ function render_account_page(): void
 	            ? libraryDownloads.downloads.map((item) => row([`#${item.id}`, item.original_filename || item.title || "-", item.credit_cost, item.archived ? t("archived") : (item.media_type || "-"), fmtDate(item.downloaded_at)])).join("")
 	            : `<tr><td colspan="5">${esc(t("no_library_download"))}</td></tr>`;
           const billing = await api("/api/billing/summary");
-          setText("[data-billing-plan]", billing.subscription.plan || "none");
-          setText("[data-billing-status]", billing.subscription.status || "none");
+          setText("[data-billing-plan]", billing.subscription.plan || t("none"));
+          setText("[data-billing-status]", billing.subscription.status || t("none"));
           setText("[data-billing-period]", billing.subscription.current_period_end || "-");
 	          document.querySelector("[data-payment-rows]").innerHTML = billing.payments.length
-	            ? billing.payments.map((item) => `<tr><td>${esc(item.id)}</td><td>${esc(fmtMoney(item.amount_cents, item.currency))}</td><td>${esc(item.status)}</td><td>${esc(item.description || "-")}</td><td>${item.invoice_url ? `<a href="${esc(item.invoice_url)}" target="_blank" rel="noreferrer">${esc(t("view"))}</a>` : "-"} ${item.invoice_pdf ? `<a href="${esc(item.invoice_pdf)}" target="_blank" rel="noreferrer">PDF</a>` : ""}</td><td>${esc(fmtDate(item.created_at))}</td></tr>`).join("")
+	            ? billing.payments.map((item) => `<tr><td>${esc(item.id)}</td><td>${esc(fmtMoney(item.amount_cents, item.currency))}</td><td>${esc(item.status)}</td><td>${esc(item.description || "-")}</td><td>${item.invoice_url ? `<a href="${esc(item.invoice_url)}" target="_blank" rel="noreferrer">${esc(t("view"))}</a>` : "-"} ${item.invoice_pdf ? `<a href="${esc(item.invoice_pdf)}" target="_blank" rel="noreferrer">${esc(t("pdf"))}</a>` : ""}</td><td>${esc(fmtDate(item.created_at))}</td></tr>`).join("")
 	            : `<tr><td colspan="6">${esc(t("no_payment"))}</td></tr>`;
           const tickets = await api("/api/tickets");
           renderTicketRows(tickets.tickets || []);
@@ -491,7 +494,7 @@ function render_account_page(): void
 
 	      function renderTicketRows(tickets) {
 	        document.querySelector("[data-ticket-rows]").innerHTML = tickets.length
-	          ? tickets.map((item) => `<tr${Number(item.id) === Number(selectedTicketId) ? ` class="selected-row"` : ``}><td>#${esc(item.id)}</td><td>${esc(item.subject)}</td><td>${esc(item.status)}</td><td>${esc(item.priority || "normal")}</td><td>${esc(fmtDate(item.updated_at || item.created_at))}</td><td><button type="button" data-open-ticket="${esc(item.id)}">${esc(t("open"))}</button></td></tr>`).join("")
+	          ? tickets.map((item) => `<tr${Number(item.id) === Number(selectedTicketId) ? ` class="selected-row"` : ``}><td>#${esc(item.id)}</td><td>${esc(item.subject)}</td><td>${esc(item.status)}</td><td>${esc(item.priority || t("priority_normal"))}</td><td>${esc(fmtDate(item.updated_at || item.created_at))}</td><td><button type="button" data-open-ticket="${esc(item.id)}">${esc(t("open"))}</button></td></tr>`).join("")
 	          : `<tr><td colspan="6">${esc(t("no_ticket"))}</td></tr>`;
         if (!tickets.some((item) => Number(item.id) === Number(selectedTicketId))) {
           selectedTicketId = tickets[0]?.id || null;
@@ -511,11 +514,11 @@ function render_account_page(): void
         selectedTicket = payload.ticket;
         box.hidden = false;
         document.querySelector("[data-ticket-title]").textContent = `#${payload.ticket.id} - ${payload.ticket.subject}`;
-	        document.querySelector("[data-ticket-meta]").textContent = `${t("status")}: ${payload.ticket.status} · ${t("priority")}: ${payload.ticket.priority || "normal"} · ${t("updated")}: ${fmtDate(payload.ticket.updated_at)}`;
+	        document.querySelector("[data-ticket-meta]").textContent = `${t("status")}: ${payload.ticket.status} · ${t("priority")}: ${payload.ticket.priority || t("priority_normal")} · ${t("updated")}: ${fmtDate(payload.ticket.updated_at)}`;
 	        document.querySelector("[data-ticket-toggle-status]").textContent = payload.ticket.status === "open" ? t("close") : t("reopen");
         document.querySelector("[data-ticket-reply-form]").hidden = payload.ticket.status !== "open";
         document.querySelector("[data-ticket-thread]").innerHTML = (payload.messages || []).length
-	          ? payload.messages.map((message) => `<article class="ticket-message ${esc(message.author_role || "client")}"><header><strong>${message.author_role === "admin" ? t("support") : t("client")}</strong><span>${esc(fmtDate(message.created_at))}</span></header><p>${esc(message.body).replace(/\\n/g, "<br>")}</p></article>`).join("")
+	          ? payload.messages.map((message) => `<article class="ticket-message ${esc(message.author_role || t("client"))}"><header><strong>${message.author_role === "admin" ? t("support") : t("client")}</strong><span>${esc(fmtDate(message.created_at))}</span></header><p>${esc(message.body).replace(/\\n/g, "<br>")}</p></article>`).join("")
 	          : `<p>${esc(t("no_message"))}</p>`;
       }
 

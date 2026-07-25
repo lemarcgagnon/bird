@@ -76,6 +76,7 @@ function page_response(string $title, string $body, string $active = '', int $st
     echo '</footer>';
     echo '<script nonce="' . h(csp_nonce()) . '">
       (() => {
+        const NICHOIR_I18N = { table_aria_label: ' . json_encode(page_t('table_aria_label', $lang), JSON_UNESCAPED_UNICODE) . ' };
         const adminPath = ' . json_encode($adminPathForScript, JSON_UNESCAPED_SLASHES) . ';
         const siteHeader = document.querySelector("[data-site-header]");
         const siteNavToggle = document.querySelector("[data-site-nav-toggle]");
@@ -231,7 +232,7 @@ function page_response(string $title, string $body, string $active = '', int $st
             const section = wrap.closest("section");
             const heading = section ? section.querySelector("h2, h3") : null;
             const title = heading ? heading.textContent.trim() : "";
-            const fallback = document.documentElement.lang === "en" ? `Scrollable data table ${index + 1}` : `Tableau de donnees ${index + 1}`;
+            const fallback = NICHOIR_I18N.table_aria_label.replace("{n}", index + 1);
             wrap.setAttribute("aria-label", title !== "" ? title : fallback);
           }
         });

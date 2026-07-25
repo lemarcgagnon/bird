@@ -256,6 +256,9 @@ const I18N = {
     insufficient_credits: 'Credits insuffisants pour ce telechargement.',
     credit_unit_one: 'credit',
     credit_unit_many: 'credits',
+    unit_mb: 'Mo',
+    unit_kb: 'Ko',
+    unit_b: 'o',
     export_gate_eyebrow: 'Telechargement premium',
     export_gate_guest_title: 'Connecte ton compte pour recuperer ce fichier',
     export_gate_guest_body: 'Garde ton modele, active ton compte, puis choisis un pack de credits quand tu veux exporter STL, PDF, images ou ZIP panneaux.',
@@ -307,6 +310,7 @@ const I18N = {
     model_angles_short: 'Angles du modele',
     pdf_image_error: 'Impossible de convertir le plan SVG en image PDF',
     piece_card_title: 'Piece {index}: {name}',
+    piece_default: 'piece',
     plan_pdf_empty: 'PDF plan impossible: aucun plan SVG genere.',
     exploded_assembly: 'Assemblage eclate',
     file_created_named: 'Fichier cree: {filename}',
@@ -323,6 +327,7 @@ const I18N = {
     ticket_status_denied: 'Statut ticket refuse: {error}',
     pricing_info: 'Credits: le serveur PHP confirme le cout reel avant chaque telechargement premium.',
     decor_load_supported: 'Decor: charge un SVG, STL ou une image prise en charge par ton navigateur.',
+    deco_drop_placeholder: 'Fichiers acceptes : .svg, image/*, .stl',
     decor_too_large: 'Decor: image trop lourde. Limite actuelle: 2 Mo.',
     decor_stl_limit: 'Decor: STL au-dela de la limite de securite locale ({size} Mo ou {triangles} triangles).',
     decor_stl_too_large: 'Decor: STL volumineux. Apercu optimise localement; le maillage complet reste reserve a l export.',
@@ -344,6 +349,8 @@ const I18N = {
     decor_stl_preview: 'STL importe',
     decor_stl_preview_count: 'apercu {count}',
     decor_preview_alt: 'Apercu du decor charge',
+    image_preview: 'Apercu de {title}',
+    png_unavailable: 'PNG indisponible',
     decor_preview_controls: 'Glisser pour tourner · molette pour zoomer',
     decor_library_title: 'Librairie de decors',
     decor_library_body: 'Telecharge un fichier de la librairie avec credits, puis importe le STL telecharge dans la zone ci-dessus.',
@@ -368,6 +375,7 @@ const I18N = {
     decor_library_empty: 'Aucun decor actif dans la librairie.',
     decor_library_loading: 'Chargement de la librairie...',
     decor_library_error: 'Librairie: {error}',
+    decor_library_error_preview: 'Librairie: impossible de generer l apercu.',
     decor_library_ready: 'Librairie: {count} fichier(s) disponible(s).',
     decor_library_started: 'Telechargement lance. Importe ensuite le fichier depuis ton ordinateur.',
     decor_library_insufficient: 'Credits insuffisants pour ce decor.',
@@ -437,6 +445,9 @@ const I18N = {
     insufficient_credits: 'Insufficient credits for this download.',
     credit_unit_one: 'credit',
     credit_unit_many: 'credits',
+    unit_mb: 'MB',
+    unit_kb: 'KB',
+    unit_b: 'B',
     export_gate_eyebrow: 'Premium download',
     export_gate_guest_title: 'Connect your account to get this file',
     export_gate_guest_body: 'Keep your model, activate your account, then choose a credit pack when you are ready to export STL, PDF, images, or panel ZIPs.',
@@ -488,6 +499,7 @@ const I18N = {
     model_angles_short: 'Model angles',
     pdf_image_error: 'Unable to convert SVG plan into a PDF image',
     piece_card_title: 'Piece {index}: {name}',
+    piece_default: 'piece',
     plan_pdf_empty: 'Plan PDF unavailable: no SVG plan was generated.',
     exploded_assembly: 'Exploded assembly',
     file_created_named: 'File created: {filename}',
@@ -504,6 +516,7 @@ const I18N = {
     ticket_status_denied: 'Ticket status denied: {error}',
     pricing_info: 'Credits: the PHP server confirms the real cost before each premium download.',
     decor_load_supported: 'Decor: load an SVG, STL, or image supported by your browser.',
+    deco_drop_placeholder: 'Accepted files: .svg, image/*, .stl',
     decor_too_large: 'Decor: image file too large. Current limit: 2 MB.',
     decor_stl_limit: 'Decor: STL exceeds the local safety limit ({size} MB or {triangles} triangles).',
     decor_stl_too_large: 'Decor: large STL. The local preview is optimized while the full mesh is kept for export.',
@@ -525,6 +538,8 @@ const I18N = {
     decor_stl_preview: 'Imported STL',
     decor_stl_preview_count: 'preview {count}',
     decor_preview_alt: 'Uploaded decoration preview',
+    image_preview: 'Preview of {title}',
+    png_unavailable: 'PNG unavailable',
     decor_preview_controls: 'Drag to rotate · wheel to zoom',
     decor_library_title: 'Decor library',
     decor_library_body: 'Download a library file with credits, then import the downloaded STL in the drop zone above.',
@@ -549,6 +564,7 @@ const I18N = {
     decor_library_empty: 'No active decor file is in the library.',
     decor_library_loading: 'Loading library...',
     decor_library_error: 'Library: {error}',
+    decor_library_error_preview: 'Library: unable to generate preview.',
     decor_library_ready: 'Library: {count} file(s) available.',
     decor_library_started: 'Download started. Then import the file from your computer.',
     decor_library_insufficient: 'Not enough credits for this decor.',
@@ -692,9 +708,9 @@ function formatCountText(value) {
 
 function formatFileSize(bytes) {
   const value = Number(bytes || 0);
-  if (value >= 1048576) return `${formatNumber(value / 1048576, { maximumFractionDigits: 1 })} Mo`;
-  if (value >= 1024) return `${formatCountText(value / 1024)} Ko`;
-  return `${formatCountText(value)} o`;
+  if (value >= 1048576) return `${formatNumber(value / 1048576, { maximumFractionDigits: 1 })} ${tr('unit_mb')}`;
+  if (value >= 1024) return `${formatCountText(value / 1024)} ${tr('unit_kb')}`;
+  return `${formatCountText(value)} ${tr('unit_b')}`;
 }
 
 function formatCreditText(value) {
@@ -2025,7 +2041,7 @@ function decorViewerFitDistance(camera, width, height, radius, padding = 1.28) {
 
 function renderDecorLibraryStlGeometry(target, geometry, options = {}) {
   if (!geometry) {
-    target.textContent = tr('decor_library_error', { error: 'preview' });
+    target.textContent = tr('decor_library_error_preview');
     target.classList.add('deco-library-stl-error');
     return null;
   }
@@ -2338,7 +2354,7 @@ function renderDecorLibraryItems(items = []) {
   }
   return items.map((item) => `
     <article class="deco-library-item">
-      <img src="${escapeHtml(phpUrl(item.thumbnail_url || `/api/library/thumbnail?item_id=${item.id}`))}" alt="Preview ${escapeHtml(item.title || item.original_filename || '')}" loading="lazy" data-deco-library-thumbnail="${escapeHtml(item.id)}">
+      <img src="${escapeHtml(phpUrl(item.thumbnail_url || `/api/library/thumbnail?item_id=${item.id}`))}" alt="${escapeHtml(tr('image_preview', { title: item.title || item.original_filename || '' }))}" loading="lazy" data-deco-library-thumbnail="${escapeHtml(item.id)}">
       <div class="deco-library-copy">
         <strong>${escapeHtml(item.title || item.original_filename || '')}</strong>
         ${item.description ? `<span>${escapeHtml(item.description)}</span>` : ''}
@@ -2360,7 +2376,7 @@ function attachDecorLibraryThumbnailFallbacks(container) {
       const itemId = Number(img.dataset.decoLibraryThumbnail || 0);
       const fallback = document.createElement('div');
       fallback.className = 'deco-library-thumbnail-fallback';
-      fallback.textContent = 'PNG indisponible';
+      fallback.textContent = tr('png_unavailable');
       img.replaceWith(fallback);
       debugStlLog('decor library thumbnail failed in WASM panel', { itemId, src: img.currentSrc || img.src });
     }, { once: true });
@@ -2499,9 +2515,9 @@ function renderDecorLibraryImageViews(stage, item, status) {
   });
   image.addEventListener('load', () => image.classList.remove('is-loading'));
   image.addEventListener('error', () => {
-    stage.textContent = tr('decor_library_error', { error: 'preview' });
+    stage.textContent = tr('decor_library_error_preview');
     stage.classList.add('deco-library-stl-error');
-    if (status) status.textContent = tr('decor_library_error', { error: 'preview' });
+    if (status) status.textContent = tr('decor_library_error_preview');
     debugStlLog('decor library PNG view failed', { itemId: item.id, src: image.currentSrc || image.src });
   });
   shell.append(toolbar, imageStage);
@@ -3909,7 +3925,7 @@ function renderExplosionImage(mime = 'image/png') {
     group.add(line);
     const meshBox = new THREE.Box3().setFromObject(mesh);
     labelPoints.push({
-      name: m.name || m.key || 'piece',
+      name: m.name || m.key || tr('piece_default'),
       point: meshBox.getCenter(new THREE.Vector3()),
     });
     disposables.push(geo, mat, edges, line.material);
@@ -4443,7 +4459,7 @@ function updateDecoUploadUi() {
       } catch (error) {
         console.warn('decor STL preview failed', error);
         const label = document.createElement('span');
-        label.textContent = tr('decor_library_error', { error: 'preview' });
+        label.textContent = tr('decor_library_error_preview');
         preview.appendChild(label);
       }
     } else if (hasSource) {
@@ -4477,7 +4493,7 @@ function updateDecoUploadUi() {
       : '';
     fileMeta.textContent = hasSource
       ? [deco.sourceType?.toUpperCase(), size > 0 ? sizeLabel : '', triangleLabel, previewLabel].filter(Boolean).join(' · ')
-      : DECO_ACCEPT.replaceAll(',', ', ');
+      : tr('deco_drop_placeholder');
   }
 }
 
@@ -5368,7 +5384,7 @@ function render(options = {}) {
     const exportParams = JSON.parse(JSON.stringify(params));
     const exportInput = stringifyParamsForShell(exportParams);
     exportBinaryAuthorized(
-      currentLang() === 'fr' ? 'nichoir_recepteur_mural_femelle.stl' : 'nichoir_female_wall_receiver.stl',
+      tr('file_wall_mount_stl'),
       'model/stl',
       'female_wall_receiver_stl',
       () => export_wall_mount_receiver_stl(exportInput),

@@ -870,22 +870,41 @@ fn format_volume(mm3: f64, unit: &str) -> String {
 }
 
 fn parse_input(input: &str) -> Result<NichoirParams, String> {
-    serde_json::from_str(input)
+    let v: serde_json::Value = serde_json::from_str(input)
+        .map_err(|e| t("fr", "input_json_error").replace("{e}", &e.to_string()))?;
+    let lang = v
+        .get("lang")
+        .and_then(|l| l.as_str())
+        .map(|l| if l == "en" { "en" } else { "fr" })
+        .unwrap_or("fr")
+        .to_string();
+    serde_json::from_value(v)
         .map(sanitize_params)
-        .map_err(|e| format!("Invalid JSON: {e}"))
+        .map_err(|e| t(&lang, "input_json_error").replace("{e}", &e.to_string()))
 }
 
-fn ok_json<T: Serialize>(payload: T) -> String {
-    serde_json::to_string(&ApiOk { ok: true, payload })
+fn ok_json<T: Serialize>(payload: T, lang: &str) -> String {
+    serde_json::to_string(&ApiOk { ok: true, payload }).unwrap_or_else(|_| {
+        serde_json::to_string(&ApiErr {
+            ok: false,
+            message: t(lang, "serialization_failed").to_string(),
+        })
         .unwrap_or_else(|_| "{\"ok\":false,\"message\":\"Serialization failed\"}".to_string())
+    })
 }
 
-fn err_json(msg: &str) -> String {
+fn err_json(msg: &str, lang: &str) -> String {
     serde_json::to_string(&ApiErr {
         ok: false,
         message: msg.to_string(),
     })
-    .unwrap_or_else(|_| "{\"ok\":false,\"message\":\"Serialization failed\"}".to_string())
+    .unwrap_or_else(|_| {
+        serde_json::to_string(&ApiErr {
+            ok: false,
+            message: t(lang, "serialization_failed").to_string(),
+        })
+        .unwrap_or_else(|_| "{\"ok\":false,\"message\":\"Serialization failed\"}".to_string())
+    })
 }
 
 fn html_escape(value: &str) -> String {
@@ -1020,6 +1039,11 @@ fn t(lang: &str, key: &str) -> &'static str {
         ("en", "export_plan") => "Export plan SVG",
         ("en", "export_obj") => "Export debug OBJ",
         ("en", "mesh_report") => "Mesh report",
+        ("en", "mesh_empty") => "Empty mesh",
+        ("en", "mesh_non_finite") => "Non-finite values detected",
+        ("en", "mesh_degenerate_triangles") => "Degenerate triangles detected",
+        ("en", "mesh_open_edges") => "open edges detected",
+        ("en", "mesh_non_manifold_edges") => "non-manifold edges detected",
         ("en", "panel_stls") => "Panel STLs",
         ("en", "deco_target") => "Target panel",
         ("en", "deco_no_file") => "No decor file loaded",
@@ -1081,6 +1105,8 @@ fn t(lang: &str, key: &str) -> &'static str {
         ("en", "ridge_left") => "Left",
         ("en", "ridge_right") => "Right",
         ("en", "ridge_miter") => "Miter",
+        ("en", "ridge_left_short") => "L>R",
+        ("en", "ridge_right_short") => "R>L",
         ("en", "door_none") => "None",
         ("en", "door_round") => "Round",
         ("en", "door_square") => "Square",
@@ -1097,6 +1123,10 @@ fn t(lang: &str, key: &str) -> &'static str {
         ("en", "diagnostic") => "Diagnostics",
         ("en", "debug") => "Debug",
         ("en", "report") => "Report",
+        ("en", "input_json_error") => "Invalid JSON: {e}",
+        ("en", "serialization_failed") => "Serialization failed",
+        ("en", "layout_serialization_error") => "Layout serialization failed: {e}",
+        ("en", "svg_serialize_error") => "Failed to serialize SVG",
         ("en", "panel_selected") => "Selected sheet",
         ("en", "format_used") => "Used format",
         ("en", "usage") => "Usage",
@@ -1331,6 +1361,11 @@ fn t(lang: &str, key: &str) -> &'static str {
         (_, "export_plan") => "Exporter plan SVG",
         (_, "export_obj") => "Exporter OBJ debug",
         (_, "mesh_report") => "Rapport mesh/STL",
+        (_, "mesh_empty") => "Mesh vide",
+        (_, "mesh_non_finite") => "Valeurs non finies détectées",
+        (_, "mesh_degenerate_triangles") => "Triangles dégénérés détectés",
+        (_, "mesh_open_edges") => "arêtes ouvertes détectées",
+        (_, "mesh_non_manifold_edges") => "arêtes non-manifold détectées",
         (_, "panel_stls") => "Panneaux STL",
         (_, "deco_target") => "Panneau cible",
         (_, "deco_no_file") => "Aucun fichier decor charge",
@@ -1392,6 +1427,8 @@ fn t(lang: &str, key: &str) -> &'static str {
         (_, "ridge_left") => "Gauche",
         (_, "ridge_right") => "Droit",
         (_, "ridge_miter") => "Onglet",
+        (_, "ridge_left_short") => "G>D",
+        (_, "ridge_right_short") => "D>G",
         (_, "door_none") => "Aucune",
         (_, "door_round") => "Ronde",
         (_, "door_square") => "Carree",
@@ -1410,6 +1447,10 @@ fn t(lang: &str, key: &str) -> &'static str {
         (_, "diagnostic") => "Diagnostic",
         (_, "debug") => "Debug",
         (_, "report") => "Rapport",
+        (_, "input_json_error") => "JSON invalide : {e}",
+        (_, "serialization_failed") => "Échec de sérialisation",
+        (_, "layout_serialization_error") => "Échec de sérialisation du plan : {e}",
+        (_, "svg_serialize_error") => "Échec de sérialisation du SVG",
         (_, "panel_selected") => "Panneau choisi",
         (_, "format_used") => "Format utilise",
         (_, "usage") => "Utilisation",
@@ -2272,6 +2313,7 @@ fn build_cuts(p: &NichoirParams, g: &GeometryPayload) -> Vec<BomLine> {
 pub fn compute_summary(input: &str) -> String {
     match parse_input(input) {
         Ok(p) => {
+            let lang = p.lang.as_str();
             let geom = GeometryPayload::from_p(&p);
             let cuts = build_cuts(&p, &geom);
             let roof_height_display = format!(
@@ -2306,9 +2348,9 @@ pub fn compute_summary(input: &str) -> String {
                 roof_height_display,
                 wall_thickness_display,
             };
-            ok_json(payload)
+            ok_json(payload, lang)
         }
-        Err(err) => err_json(&err),
+        Err(err) => err_json(&err, "fr"),
     }
 }
 
@@ -2620,8 +2662,9 @@ fn pack_layout(
 pub fn compute_cut_layout(input: &str) -> String {
     let p = match parse_input(input) {
         Ok(v) => v,
-        Err(err) => return err_json(&err),
+        Err(err) => return err_json(&err, "fr"),
     };
+    let lang = p.lang.as_str();
 
     let geom = GeometryPayload::from_p(&p);
     let gap = p.kerf.max(0.0);
@@ -2687,7 +2730,7 @@ pub fn compute_cut_layout(input: &str) -> String {
         usage_ratio: usage,
         pieces: sorted,
     };
-    ok_json(payload)
+    ok_json(payload, lang)
 }
 
 #[derive(Copy, Clone)]
@@ -6242,7 +6285,7 @@ fn signed_volume(tris: &[Tri]) -> f64 {
     volume
 }
 
-fn analyze_mesh(name: &str, tris: &[Tri]) -> MeshReport {
+fn analyze_mesh(name: &str, tris: &[Tri], lang: &str) -> MeshReport {
     let mut min = [f32::INFINITY; 3];
     let mut max = [f32::NEG_INFINITY; 3];
     let mut non_finite_values = 0usize;
@@ -6272,22 +6315,23 @@ fn analyze_mesh(name: &str, tris: &[Tri]) -> MeshReport {
     let dimensions = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
     let mut warnings = Vec::new();
     if tris.is_empty() {
-        warnings.push("mesh vide".to_string());
+        warnings.push(t(lang, "mesh_empty").to_string());
     }
     if non_finite_values > 0 {
-        warnings.push("valeurs non finies detectees".to_string());
+        warnings.push(t(lang, "mesh_non_finite").to_string());
     }
     if degenerate_triangles > 0 {
-        warnings.push("triangles degeneres detectes".to_string());
+        warnings.push(t(lang, "mesh_degenerate_triangles").to_string());
     }
     let topology = mesh_topology(tris);
     if topology.open_edges > 0 {
-        warnings.push(format!("{} aretes ouvertes detectees", topology.open_edges));
+        warnings.push(format!("{} {}", topology.open_edges, t(lang, "mesh_open_edges")));
     }
     if topology.non_manifold_edges > 0 {
         warnings.push(format!(
-            "{} aretes non-manifold detectees",
-            topology.non_manifold_edges
+            "{} {}",
+            topology.non_manifold_edges,
+            t(lang, "mesh_non_manifold_edges")
         ));
     }
     let watertight = !tris.is_empty() && topology.is_watertight();
@@ -7491,11 +7535,15 @@ fn build_scene_meshes(p: &NichoirParams) -> Vec<RenderMesh> {
 pub fn scene_meshes_json(input: &str) -> String {
     let p = match parse_input(input) {
         Ok(v) => v,
-        Err(err) => return err_json(&err),
+        Err(err) => return err_json(&err, "fr"),
     };
-    ok_json(ScenePayload {
-        meshes: build_scene_meshes(&p),
-    })
+    let lang = p.lang.as_str();
+    ok_json(
+        ScenePayload {
+            meshes: build_scene_meshes(&p),
+        },
+        lang,
+    )
 }
 
 #[wasm_bindgen]
@@ -7595,8 +7643,9 @@ pub fn export_panels_zip(input: &str) -> Vec<u8> {
 pub fn mesh_report_json(input: &str) -> String {
     let p = match parse_input(input) {
         Ok(v) => v,
-        Err(err) => return err_json(&err),
+        Err(err) => return err_json(&err, "fr"),
     };
+    let lang = p.lang.as_str();
     let g = GeometryPayload::from_p(&p);
     let house_tris = build_house_tris(&p);
     let parts = panel_export_parts(&p, &g);
@@ -7615,7 +7664,7 @@ pub fn mesh_report_json(input: &str) -> String {
     );
     let part_reports = parts
         .iter()
-        .map(|(name, tris)| analyze_mesh(name, tris))
+        .map(|(name, tris)| analyze_mesh(name, tris, lang))
         .collect();
     let decoration_reports = deco_target_keys()
         .into_iter()
@@ -7624,18 +7673,21 @@ pub fn mesh_report_json(input: &str) -> String {
             if tris.is_empty() {
                 None
             } else {
-                Some(analyze_mesh(&format!("deco_{key}"), &tris))
+                Some(analyze_mesh(&format!("deco_{key}"), &tris, lang))
             }
         })
         .collect();
 
-    ok_json(MeshReportPayload {
-        house: analyze_mesh("maison_complete", &house_tris),
-        parts: part_reports,
-        decorations: decoration_reports,
-        zip_bytes: zip_payload.len(),
-        zip_entries,
-    })
+    ok_json(
+        MeshReportPayload {
+            house: analyze_mesh("maison_complete", &house_tris, lang),
+            parts: part_reports,
+            decorations: decoration_reports,
+            zip_bytes: zip_payload.len(),
+            zip_entries,
+        },
+        lang,
+    )
 }
 
 #[wasm_bindgen]
@@ -7647,7 +7699,12 @@ pub fn plan_preview_svg(input: &str) -> String {
     let layout_json = compute_cut_layout(input);
     let v: serde_json::Value = match serde_json::from_str(&layout_json) {
         Ok(v) => v,
-        Err(e) => return err_json(&format!("layout serialization fail: {e}")),
+        Err(e) => {
+            return err_json(
+                &t(lang, "layout_serialization_error").replace("{e}", &e.to_string()),
+                lang,
+            )
+        }
     };
 
     if !v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false) {
@@ -7805,7 +7862,7 @@ pub fn plan_preview_svg(input: &str) -> String {
         ok: true,
         payload: serde_json::json!({ "svg": svg }),
     })
-    .unwrap_or_else(|_| err_json("Failed to serialize svg"))
+    .unwrap_or_else(|_| err_json(t(lang, "svg_serialize_error"), lang))
 }
 
 #[wasm_bindgen]
@@ -8705,7 +8762,7 @@ pub fn render_app_html(input: &str) -> String {
         icon_text("✣", "button-glyph", "button-label", t(lang, "explosion"));
     let export_debug_label = icon_text("◈", "button-glyph", "button-label", t(lang, "debug"));
     let export_report_label = icon_text("≡", "button-glyph", "button-label", t(lang, "report"));
-    let overlay_mode = icon_text("◩", "chip-glyph", "chip-label", &p.mode.to_uppercase());
+    let overlay_mode = icon_text("◩", "chip-glyph", "chip-label", t(lang, &p.mode));
     let overlay_floor = icon_text(
         "▤",
         "chip-glyph",
@@ -8721,9 +8778,9 @@ pub fn render_app_html(input: &str) -> String {
         "chip-glyph",
         "chip-label",
         match ridge {
-            RidgeMode::Left => "G>D",
-            RidgeMode::Right => "D>G",
-            RidgeMode::Miter => "ONGLET",
+            RidgeMode::Left => t(lang, "ridge_left_short"),
+            RidgeMode::Right => t(lang, "ridge_right_short"),
+            RidgeMode::Miter => t(lang, "ridge_miter"),
         },
     );
     let wall_mount_export_button = if p.wall_mount {

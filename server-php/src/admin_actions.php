@@ -378,11 +378,11 @@ function admin_update_email_settings(PDO $pdo): void
     $supportEmail = strtolower(trim((string) ($_POST['support_email'] ?? '')));
 
     if (!in_array($encryption, SMTP_ENCRYPTIONS, true) || $port <= 0 || $port > 65535) {
-        header('Location: ' . admin_redirect_url(['notice' => 'smtp_invalide']));
+        header('Location: ' . admin_redirect_url(['notice' => 'smtp_invalide']) . '#admin-settings');
         return;
     }
     if ($enabled === '1' && ($host === '' || !filter_var($fromEmail, FILTER_VALIDATE_EMAIL) || !filter_var($supportEmail, FILTER_VALIDATE_EMAIL))) {
-        header('Location: ' . admin_redirect_url(['notice' => 'smtp_champs_requis']));
+        header('Location: ' . admin_redirect_url(['notice' => 'smtp_champs_requis']) . '#admin-settings');
         return;
     }
 
@@ -398,14 +398,14 @@ function admin_update_email_settings(PDO $pdo): void
     setting_set($pdo, 'smtp_from_name', substr($fromName, 0, 120));
     setting_set($pdo, 'support_email', $supportEmail);
     audit_admin_action($pdo, null, 'update_email_settings', null, $host . ':' . $port);
-    header('Location: ' . admin_redirect_url(['notice' => 'smtp_modifie']));
+    header('Location: ' . admin_redirect_url(['notice' => 'smtp_modifie']) . '#admin-settings');
 }
 
 function admin_send_test_email(PDO $pdo): void
 {
     $recipient = strtolower(trim((string) ($_POST['test_recipient'] ?? '')));
     if (!filter_var($recipient, FILTER_VALIDATE_EMAIL)) {
-        header('Location: ' . admin_redirect_url(['notice' => 'email_test_invalide']));
+        header('Location: ' . admin_redirect_url(['notice' => 'email_test_invalide']) . '#admin-settings');
         return;
     }
     try {
@@ -416,11 +416,11 @@ function admin_send_test_email(PDO $pdo): void
             "Ceci est un test SMTP depuis le panneau admin Nichoir.\n\nSi tu recois ce message, les coordonnees email sont valides."
         );
         audit_admin_action($pdo, null, 'send_test_email', null, $recipient);
-        header('Location: ' . admin_redirect_url(['notice' => 'email_test_envoye']));
+        header('Location: ' . admin_redirect_url(['notice' => 'email_test_envoye']) . '#admin-settings');
     } catch (Throwable $e) {
         $requestId = function_exists('log_request_id') ? log_request_id() : '';
         audit_admin_action($pdo, null, 'send_test_email_failed', null, 'email_test_failed' . ($requestId !== '' ? ':request_id=' . $requestId : ''));
-        header('Location: ' . admin_redirect_url(['notice' => 'email_test_erreur']));
+        header('Location: ' . admin_redirect_url(['notice' => 'email_test_erreur']) . '#admin-settings');
     }
 }
 
@@ -449,7 +449,7 @@ function admin_update_stripe_settings(PDO $pdo): void
     $proCreditsQuantity = $parseQuantity($_POST['stripe_pro_credits_quantity'] ?? '', true);
 
     if (!preg_match('/^[a-z]{3}$/', $currency)) {
-        header('Location: ' . admin_redirect_url(['notice' => 'stripe_devise_invalide']));
+        header('Location: ' . admin_redirect_url(['notice' => 'stripe_devise_invalide']) . '#admin-settings');
         return;
     }
     if ($creditsQuantity === null
@@ -457,16 +457,16 @@ function admin_update_stripe_settings(PDO $pdo): void
         || $proCreditsQuantity === null
         || ($priceAtelier !== '' && $atelierCreditsQuantity < 1)
         || ($pricePro !== '' && $proCreditsQuantity < 1)) {
-        header('Location: ' . admin_redirect_url(['notice' => 'stripe_credits_invalides']));
+        header('Location: ' . admin_redirect_url(['notice' => 'stripe_credits_invalides']) . '#admin-settings');
         return;
     }
     $subscriptionPrices = array_values(array_filter([$priceAtelier, $pricePro], static fn (string $price): bool => $price !== ''));
     if (count($subscriptionPrices) !== count(array_unique($subscriptionPrices))) {
-        header('Location: ' . admin_redirect_url(['notice' => 'stripe_prix_abonnement_duplique']));
+        header('Location: ' . admin_redirect_url(['notice' => 'stripe_prix_abonnement_duplique']) . '#admin-settings');
         return;
     }
     if ($enabled === '1' && ($priceCredits === '' && $priceAtelier === '' && $pricePro === '')) {
-        header('Location: ' . admin_redirect_url(['notice' => 'stripe_prix_requis']));
+        header('Location: ' . admin_redirect_url(['notice' => 'stripe_prix_requis']) . '#admin-settings');
         return;
     }
 
@@ -491,7 +491,7 @@ function admin_update_stripe_settings(PDO $pdo): void
         null,
         $enabled . ':' . $currency . ':credits=' . $creditsQuantity . ':atelier=' . $atelierCreditsQuantity . ':pro=' . $proCreditsQuantity
     );
-    header('Location: ' . admin_redirect_url(['notice' => 'stripe_modifie']));
+    header('Location: ' . admin_redirect_url(['notice' => 'stripe_modifie']) . '#admin-settings');
 }
 
 function admin_update_credit_policy_settings(PDO $pdo): void

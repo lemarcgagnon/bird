@@ -205,8 +205,16 @@ function admin_csrf_valid(string $token): bool
 function redirect_admin(int $userId = 0, string $notice = '', int $ticketId = 0): void
 {
     $parts = [];
+    $hash = '';
     if ($userId > 0) {
         $parts[] = 'user_id=' . $userId;
+        $returnTab = (string) ($_POST['return_tab'] ?? '');
+        if ($returnTab !== '') {
+            $returnTab = admin_tab_value($returnTab);
+            $parts[] = 'return_tab=' . rawurlencode($returnTab);
+            $parts[] = 'client_panel=' . rawurlencode(admin_client_panel_value((string) ($_POST['client_panel'] ?? '')));
+            $hash = '#' . $returnTab;
+        }
     }
     if ($ticketId > 0) {
         $parts[] = 'ticket_id=' . $ticketId;
@@ -214,7 +222,14 @@ function redirect_admin(int $userId = 0, string $notice = '', int $ticketId = 0)
     if ($notice !== '') {
         $parts[] = 'notice=' . rawurlencode($notice);
     }
-    header('Location: ' . admin_base_path() . ($parts ? '?' . implode('&', $parts) : ''));
+    header('Location: ' . admin_base_path() . ($parts ? '?' . implode('&', $parts) : '') . $hash);
+}
+
+function admin_client_context_inputs(string $panel): string
+{
+    $returnTab = admin_tab_value((string) ($_GET['return_tab'] ?? 'admin-clients'));
+    return '<input type="hidden" name="return_tab" value="' . h($returnTab) . '">'
+        . '<input type="hidden" name="client_panel" value="' . h(admin_client_panel_value($panel)) . '">';
 }
 
 function admin_redirect_url(array $params = []): string

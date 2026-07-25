@@ -199,6 +199,7 @@ function render_client_profile_panel(?array $user): string
             ' . admin_csrf_input() . '
             <input type="hidden" name="action" value="update_user">
             <input type="hidden" name="user_id" value="' . $userId . '">
+            ' . admin_client_context_inputs('profile') . '
             <input type="hidden" name="credits" value="' . (int) $user['credits'] . '">
             <label><span>Courriel</span><input type="email" name="email" value="' . h((string) $user['email']) . '" required></label>
             <label><span>Nom</span><input type="text" name="display_name" value="' . h((string) $user['display_name']) . '"></label>
@@ -209,6 +210,7 @@ function render_client_profile_panel(?array $user): string
             ' . admin_csrf_input() . '
             <input type="hidden" name="action" value="reset_password">
             <input type="hidden" name="user_id" value="' . $userId . '">
+            ' . admin_client_context_inputs('profile') . '
             <label><span>Nouveau mot de passe</span><input type="password" name="password" minlength="8" required></label>
             <button type="submit">Reset mot de passe</button>
           </form>
@@ -216,6 +218,7 @@ function render_client_profile_panel(?array $user): string
             ' . admin_csrf_input() . '
             <input type="hidden" name="action" value="set_status">
             <input type="hidden" name="user_id" value="' . $userId . '">
+            ' . admin_client_context_inputs('profile') . '
             <input type="hidden" name="status" value="' . h($nextStatus) . '">
             <button type="submit">' . h($nextLabel) . '</button>
           </form>
@@ -223,6 +226,7 @@ function render_client_profile_panel(?array $user): string
             ' . admin_csrf_input() . '
             <input type="hidden" name="action" value="delete_user">
             <input type="hidden" name="user_id" value="' . $userId . '">
+            ' . admin_client_context_inputs('profile') . '
             <label><span>Suppression definitive</span><input type="text" name="confirm" placeholder="taper DELETE pour confirmer"></label>
             <button type="submit">Supprimer utilisateur</button>
           </form>
@@ -257,6 +261,7 @@ function render_client_credits_panel(PDO $pdo, ?array $user): string
           ' . admin_csrf_input() . '
           <input type="hidden" name="action" value="adjust_credits">
           <input type="hidden" name="user_id" value="' . $userId . '">
+          ' . admin_client_context_inputs('credits') . '
           <label><span>Ajustement credits</span><input type="number" name="delta" step="1" required></label>
           <label><span>Note</span><input type="text" name="note" placeholder="raison interne"></label>
           <button type="submit">Appliquer</button>
@@ -316,6 +321,7 @@ function render_client_billing_detail_panel(PDO $pdo, array $user): string
           ' . admin_csrf_input() . '
           <input type="hidden" name="action" value="set_subscription">
           <input type="hidden" name="user_id" value="' . $userId . '">
+          ' . admin_client_context_inputs('billing') . '
           <label><span>Plan</span><select name="plan">' . admin_plan_options((string) $latestSubscription['plan']) . '</select></label>
           <label><span>Etat abonnement</span><select name="subscription_status">' . admin_subscription_status_options((string) $latestSubscription['status']) . '</select></label>
           <label><span>Fin periode</span><input type="date" name="current_period_end" value="' . $periodValue . '"></label>

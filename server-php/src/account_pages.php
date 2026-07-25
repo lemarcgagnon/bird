@@ -118,13 +118,13 @@ function render_account_page(): void
 	      <p id="account-status-message" class="notice account-status-message" data-account-message role="status" aria-live="polite">' . h(page_t('account_load_prompt', $lang)) . '</p>
 ' . (!$isAuthenticated ? '
 	      <section class="account-guest" data-account-guest-shell>
-' . dev_login_panel('user') . '
+' . (function_exists('dev_signin_panel') ? dev_signin_panel('user') : '') . '
 	        <section class="account-grid">
 	          <div class="panel">
 	            <h2>' . h(page_t('login', $lang)) . '</h2>
 	            <form class="client-form" data-login-form>
-		      <label><span>' . h(page_t('email', $lang)) . '</span><input name="email" type="email" autocomplete="username"' . dev_field_placeholder('user_email') . ' required></label>
-		      <label><span>' . h(page_t('password', $lang)) . '</span><input name="password" type="password" autocomplete="current-password"' . dev_field_placeholder('user_password') . ' required></label>
+		      <label><span>' . h(page_t('email', $lang)) . '</span><input name="email" type="email" autocomplete="username"' . (function_exists('dev_field_placeholder') ? dev_field_placeholder('user_email') : '') . ' required></label>
+		      <label><span>' . h(page_t('password', $lang)) . '</span><input name="password" type="password" autocomplete="current-password"' . (function_exists('dev_field_placeholder') ? dev_field_placeholder('user_password') : '') . ' required></label>
 	              <div class="form-actions">
 	                <button type="submit">' . h(page_t('login', $lang)) . '</button>
 	                <button type="button" data-forgot-password-open>' . h(page_t('forgot_password', $lang)) . '</button>

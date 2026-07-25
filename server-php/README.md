@@ -37,7 +37,9 @@ fichiers lourds.
   [`bin/run-retention-cleanup.php`](bin/run-retention-cleanup.php) : commandes
   CLI packagées, jamais routes web.
 - Hors production, les pages de connexion affichent une bascule
-  Utilisateur/Admin avec identifiants en placeholder et remplissage en un clic;
+  Utilisateur/Admin avec identifiants en placeholder et remplissage en un clic
+  (module `src/dev_signin.php`, chargé par `helpers.php` hors production et
+  exclu de l'artefact cPanel);
   valeurs via `NICHOIR_DEV_USER_EMAIL`, `NICHOIR_DEV_USER_PASSWORD` et
   `NICHOIR_DEV_ADMIN_PASSWORD`, le compte client devant exister en base locale.
 

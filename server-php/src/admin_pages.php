@@ -1218,7 +1218,7 @@ function render_admin_login_page(): void
     $form = $configured
         ? '<form class="client-form" method="post" action="' . h(admin_login_path()) . '">
             ' . admin_csrf_input() . '
-            <label><span>Mot de passe admin</span><input type="password" name="password" autocomplete="current-password"' . dev_field_placeholder('admin_password') . ' required autofocus></label>
+            <label><span>Mot de passe admin</span><input type="password" name="password" autocomplete="current-password"' . (function_exists('dev_field_placeholder') ? dev_field_placeholder('admin_password') : '') . ' required autofocus></label>
             <button type="submit">Se connecter</button>
           </form>'
         : '<p>Configure `NICHOIR_ADMIN_PASSWORD_HASH` cote serveur avant d ouvrir le back-office.</p>';
@@ -1228,7 +1228,7 @@ function render_admin_login_page(): void
         <h1>Connexion admin</h1>
         <p>Acces reserve aux administrateurs.</p>
       </section>
-' . dev_login_panel('admin') . '
+' . (function_exists('dev_signin_panel') ? dev_signin_panel('admin') : '') . '
       <section class="panel account-panel">
         ' . $message . $form . '
       </section>

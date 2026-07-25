@@ -44,6 +44,8 @@ cp "$ROOT/server-php/bin/migrate.php" "$PRIVATE/server-php/bin/migrate.php"
 cp "$ROOT/server-php/bin/run-retention-cleanup.php" "$PRIVATE/server-php/bin/run-retention-cleanup.php"
 for php_file in "$ROOT"/server-php/src/*.php; do
   [ -e "$php_file" ] || continue
+  # Outillage de connexion dev : jamais empaquete (identifiants de demo).
+  [ "$(basename "$php_file")" = "dev_signin.php" ] && continue
   cp "$php_file" "$PRIVATE/server-php/src/"
 done
 for migration in "$ROOT"/server-php/migrations/*.sql; do

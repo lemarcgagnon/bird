@@ -33,9 +33,11 @@ l'hébergement cible.
   sécurité.
 - Helpers Stripe et bibliothèque : opérations appelées par le front controller
   et les actions admin.
-- `dev_login_credentials()` / `dev_field_placeholder()` / `dev_login_panel()` :
-  connexion locale avec bascule Utilisateur/Admin, jamais rendue en production;
-  valeurs surchargeables via `NICHOIR_DEV_USER_*` / `NICHOIR_DEV_ADMIN_PASSWORD`.
+- `dev_signin.php` (`dev_signin_credentials()` / `dev_field_placeholder()` /
+  `dev_signin_panel()`) : connexion locale avec bascule Utilisateur/Admin,
+  chargée par `helpers.php` hors production seulement et exclue de l'artefact
+  cPanel; valeurs surchargeables via `NICHOIR_DEV_USER_*` /
+  `NICHOIR_DEV_ADMIN_PASSWORD`.
 
 ## Fichiers repères
 

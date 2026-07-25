@@ -1,17 +1,17 @@
 # Backend et site PHP
 
-## Rôle
+## Role
 
 Servir le site public, les comptes, l'administration, les crédits, la
 bibliothèque, Stripe, le support et l'API qui autorise les exports WASM.
 
-## Pourquoi ce module existe
+## Why This Module Exists
 
 Il centralise l'identité et les décisions commerciales dans un backend adapté
 à PHP/MySQL sur hébergement cPanel, pendant que le navigateur génère les
 fichiers lourds.
 
-## Ne fait PAS
+## Does NOT Do
 
 - Ne génère pas les STL, ZIP, PDF ou maillages de l'atelier.
 - Ne sert jamais un original de bibliothèque depuis le webroot.
@@ -19,7 +19,7 @@ fichiers lourds.
 - Ne dépend pas d'un fournisseur d'identité externe; SMTP ne sert qu'à livrer
   les codes de vérification.
 
-## Interface publique
+## Public Interface
 
 - [`public/index.php`](public/index.php) : front controller des pages, API,
   admin et `/stripe/webhook`.
@@ -39,11 +39,11 @@ fichiers lourds.
 - Hors production, les pages de connexion affichent une bascule
   Utilisateur/Admin avec identifiants en placeholder et remplissage en un clic
   (module `src/dev_signin.php`, chargé par `helpers.php` hors production et
-  exclu de l'artefact cPanel);
-  valeurs via `NICHOIR_DEV_USER_EMAIL`, `NICHOIR_DEV_USER_PASSWORD` et
-  `NICHOIR_DEV_ADMIN_PASSWORD`, le compte client devant exister en base locale.
+  exclu de l'artefact cPanel); valeurs via `NICHOIR_DEV_USER_EMAIL`,
+  `NICHOIR_DEV_USER_PASSWORD` et `NICHOIR_DEV_ADMIN_PASSWORD`, le compte
+  client devant exister en base locale.
 
-## Fichiers repères
+## Key Files
 
 - [`src/`](src/) : modules runtime; commencer par son README.
 - [`public/`](public/) : surface HTTP et assets du site PHP.
@@ -52,17 +52,16 @@ fichiers lourds.
 - [`data/`](data/) : données locales privées et stockage bibliothèque.
 - [`scripts/`](scripts/) : utilitaires locaux non packagés.
 
-## Dépendances
+## Dependencies
 
-- Amont : MySQL/MariaDB en production, SMTP pour les courriels, Stripe lorsque
-  le paiement est activé, configuration privée/env et fichiers de bibliothèque.
-- Aval : pages publiques, [`../app/`](../app/), artefact cPanel, jobs de
+- Upstream : MySQL/MariaDB en production, SMTP pour les courriels, Stripe
+  lorsque le paiement est activé, configuration privée/env et bibliothèque.
+- Downstream : pages publiques, [`../app/`](../app/), artefact cPanel, jobs de
   rétention, tests backend et outils admin.
 
 ## Validation
 
-- Gate backend complet : `NICHOIR_REQUIRE_BROWSER=1 scripts/test-all.sh` depuis
-  la racine.
+- Gate backend complet : `NICHOIR_REQUIRE_BROWSER=1 scripts/test-all.sh` depuis la racine.
 - Auth/identité : `scripts/test-auth-security.sh`.
 - Crédits Stripe simulés : `scripts/test-stripe-plan-credits.sh`.
 - Portefeuille et exports : `scripts/test-credit-accounting.sh`.
@@ -70,18 +69,19 @@ fichiers lourds.
 - Schéma MySQL : `scripts/test-mysql-schema.sh` avec variables explicites de
   base jetable.
 
-## Décisions actées
+## Decisions on Record
 
 - L'auth locale utilise mots de passe hachés et cookie HttpOnly SameSite afin
-  de conserver l'identité sous contrôle du produit sans bearer persistant.
+  de conserver (to preserve) l'identité sous contrôle du produit, sans bearer
+  persistant.
 - Les liens de récupération sont aléatoires, hachés en base, valides 30
   minutes et utilisables une seule fois; une réussite révoque toutes les
   sessions client et déclenche un courriel de confirmation.
 - Les changements de courriel restent `pending_email` jusqu'au code reçu afin
-  de ne pas transformer une adresse non vérifiée en identité.
+  d'éviter (to avoid) de transformer une adresse non vérifiée en identité.
 - Les recharges sont indépendantes des abonnements; Atelier et Pro accordent la
-  quantité admin après chaque facture payée unique afin d'éviter les doubles
-  crédits de webhooks chevauchants.
+  quantité admin après chaque facture payée unique afin d'éviter (to avoid)
+  les doubles crédits de webhooks chevauchants.
 - Le portefeuille appartient au compte et couvre toutes les apps enregistrées;
   les coûts et entitlements restent isolés par `(app_id, product_code)`.
 - Une autorisation client réserve le montant utilisable sans débiter; annuler,
@@ -94,7 +94,7 @@ fichiers lourds.
 - Les pages publiques ne révèlent pas `NICHOIR_ADMIN_PATH` afin de garder le
   routage admin hors du HTML partagé, sans le considérer comme seul contrôle.
 
-## Avant de modifier
+## Before Modifying
 
 - Pour le catalogue, le portail ou le shell multi-WASM, lire le
   [plan de plateforme](../docs/multi-wasm-platform-plan.md) et son
@@ -107,7 +107,7 @@ fichiers lourds.
   CSRF, route ou configuration.
 - Vérifier que les pages FR/EN et l'admin français restent cohérents.
 
-## Interdits
+## Forbidden
 
 - Ne jamais faire confiance à un coût, solde, `user_id` ou droit envoyé par le
   navigateur.

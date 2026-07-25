@@ -1,22 +1,22 @@
 # Document root PHP
 
-## Rôle
+## Role
 
 Exposer le front controller et les seuls assets publics du site PHP.
 
-## Pourquoi ce module existe
+## Why This Module Exists
 
 Il fournit une frontière webroot explicite pour que code, configuration,
 données, migrations et originaux restent privés.
 
-## Ne fait PAS
+## Does NOT Do
 
 - Ne stocke aucune base, config privée, migration, log ou original de
   bibliothèque.
 - N'est pas copié tel quel comme `public_html`; le wrapper cPanel charge ce
   runtime depuis `nichoir_private`.
 
-## Interface publique
+## Public Interface
 
 - [`index.php`](index.php) : pages `/`, `/pricing`, `/library`, `/account`,
   `/terms`, `/legal`, admin configurable, API `/api/*` et `/stripe/webhook`.
@@ -30,18 +30,19 @@ données, migrations et originaux restent privés.
   routeur local et comme fichiers dans l'artefact.
 - [`.htaccess`](.htaccess) : réécriture Apache et headers/défenses webroot.
 
-## Fichiers repères
+## Key Files
 
 - [`index.php`](index.php) : commencer ici pour une route ou un bootstrap.
 - [`site.css`](site.css) : style partagé public, compte et admin.
 - [`library-preview.js`](library-preview.js) : viewer/editor STL réservé admin;
   les visiteurs ne reçoivent qu'une miniature PNG.
 
-## Dépendances
+## Dependencies
 
-- Amont : modules de [`../src/`](../src/), assets locaux et configuration
+- Upstream : modules de [`../src/`](../src/), assets locaux et configuration
   runtime.
-- Aval : serveur PHP local, wrapper cPanel, navigateur et tests HTTP/Chromium.
+- Downstream : serveur PHP local, wrapper cPanel, navigateur et tests
+  HTTP/Chromium.
 
 ## Validation
 
@@ -51,11 +52,11 @@ données, migrations et originaux restent privés.
   `NICHOIR_REQUIRE_BROWSER=1 scripts/test-cpanel-artifact-http.sh`.
 - Contrat complet : `NICHOIR_REQUIRE_BROWSER=1 scripts/test-all.sh`.
 
-## Décisions actées
+## Decisions on Record
 
 - En développement, le front controller applique les migrations afin de rendre
   les bases jetables autonomes; en production il vérifie seulement le marqueur
-  afin d'éviter du DDL en trafic.
+  afin d'éviter du DDL en trafic (to avoid DDL on live traffic).
 - Le CSP utilise des nonces PHP et un bootstrap statique afin de refuser les
   scripts inline non autorisés.
 - Le chemin admin est configurable et absent des réponses publiques afin de
@@ -65,7 +66,7 @@ données, migrations et originaux restent privés.
 - Les routes d'export refusent les `app_id`/`product_code` hors registre et
   sérialisent réservation, annulation et débit avec le verrou utilisateur.
 
-## Avant de modifier
+## Before Modifying
 
 - Pour ajouter `/apps` ou modifier le retour de connexion d'une app, lire le
   [plan multi-WASM](../../docs/multi-wasm-platform-plan.md) et son
@@ -76,7 +77,7 @@ données, migrations et originaux restent privés.
 - Rejouer `scripts/test-auth-security.sh` après toute modification des routes
   compte, SMTP, sessions, rate limits ou headers de récupération.
 
-## Interdits
+## Forbidden
 
 - Ne jamais placer de secret, DB, dump, config, migration, original ou fichier
   de test dans ce dossier.

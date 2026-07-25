@@ -9,7 +9,7 @@ Le runtime utilise `app/` + `wasm/`, la validation `hello-app/` + `hello-wasm/`
 et `server-php/`. Les HTML racine et le serveur FastAPI sont des références ou
 prototypes; aucune route active ni aucun script de packaging ne les consomme.
 
-## Stack technique
+## Stack
 
 - Backend actif : PHP 8.1 minimum; PHP 8.4 dans la définition CI.
 - Client : JavaScript natif, Three.js r128 vendorié et Rust édition 2024
@@ -21,7 +21,7 @@ prototypes; aucune route active ni aucun script de packaging ne les consomme.
 - Validation : Bash, PHP, Node, Cargo, Chromium headless et un job MySQL 8.4.
 - Dépendances : aucun manifest Composer/npm racine; crates actives : [`wasm/Cargo.toml`](wasm/Cargo.toml) et [`hello-wasm/Cargo.toml`](hello-wasm/Cargo.toml).
 
-## Carte des dossiers
+## Folder Map
 
 Cette carte fonctionnelle est tirée de l'arbre suivi par Git puis recoupée avec
 les entrypoints, imports, manifests, routes, scripts de test et de packaging.
@@ -122,7 +122,7 @@ visiteurs de la bibliothèque reçoivent des PNG; l'original exige une route aut
 L'auth locale utilise mots de passe hachés, sessions backend, cookie
 HttpOnly/SameSite et SMTP pour l'activation/récupération à usage unique.
 
-## Commandes essentielles
+## Essential Commands
 
 Préparer PHP/PDO, Node, Rust/Cargo, `wasm-pack`, Chromium et, selon le test, les
 outils MySQL. Le dépôt ne fournit pas d'installateur local pour cet outillage.
@@ -153,7 +153,7 @@ build WASM : sur un checkout propre, ce prérequis doit être satisfait.
 L'artefact est copié par allowlist entre `public_html/` et `nichoir_private/` et
 refuse docs, tests, Rust, installateur, secrets et données runtime.
 
-## Conventions non négociables
+## Non-Negotiable Conventions
 
 - Production : `NICHOIR_ENV=production`, MySQL/MariaDB, schéma courant et aucun
   DDL pendant une requête HTTP.
@@ -165,7 +165,7 @@ refuse docs, tests, Rust, installateur, secrets et données runtime.
 - Un jeton de récupération est haché, expirant, à usage unique et absent des
   routes, logs et preuves.
 
-## Reprendre le travail
+## Handoff Procedure
 
 1. Lire [`AGENTS.md`](AGENTS.md), limité à ce dépôt, puis ce README.
 2. Lire le README de la section concernée avant son code détaillé.
@@ -173,7 +173,7 @@ refuse docs, tests, Rust, installateur, secrets et données runtime.
    puis le [contrat de plateforme](docs/multi-wasm-platform-plan.md).
 4. Exécuter le test ciblé, puis le gate complet après un changement transversal.
 
-## Documentation par section
+## Section Documentation
 
 - Modules actifs : [`app/README.md`](app/README.md), [`wasm/README.md`](wasm/README.md),
   [`hello-app/README.md`](hello-app/README.md), [`hello-wasm/README.md`](hello-wasm/README.md) et [`server-php/README.md`](server-php/README.md).

@@ -1,23 +1,23 @@
 # Scripts de validation et d'opérations
 
-## Rôle
+## Role
 
 Fournir les commandes canoniques de test, packaging, release, staging,
 sauvegarde et restauration du produit.
 
-## Pourquoi ce module existe
+## Why This Module Exists
 
 Une release cPanel doit être vérifiable avec les mêmes contrats en local et en
 CI, sans procédure implicite ni manipulation directe des données.
 
-## Ne fait PAS
+## Does NOT Do
 
 - Ne remplace pas les preuves externes SMTP, Stripe, TLS, monitoring ou revue
   légale.
 - Ne contient pas le runtime PHP packagé; seules les commandes allowlistées de
   `server-php/bin/` entrent dans l'artefact privé.
 
-## Interface publique
+## Public Interface
 
 - [`test-all.sh`](test-all.sh) : gate local en 13 étapes, utilisé par la CI.
 - `test-auth-security.sh`, `test-stripe-plan-credits.sh`,
@@ -37,7 +37,7 @@ CI, sans procédure implicite ni manipulation directe des données.
   [`restore-production.sh`](restore-production.sh) : dump/archive checksummés et
   restauration uniquement vers des cibles vides.
 
-## Fichiers repères
+## Key Files
 
 - [`mesh-smoke.mjs`](mesh-smoke.mjs) : topologie et exports Nichoir.
 - [`hello-wasm-smoke.mjs`](hello-wasm-smoke.mjs) : sortie du second binaire WASM.
@@ -47,12 +47,12 @@ CI, sans procédure implicite ni manipulation directe des données.
 - [`../.github/workflows/release-gates.yml`](../.github/workflows/release-gates.yml)
   : consommation CI de ces commandes.
 
-## Dépendances
+## Dependencies
 
-- Amont : PHP, Node, Rust, `wasm-pack`, Chromium, curl et outils MySQL selon la
-  commande.
-- Aval : développeurs, GitHub Actions, artefacts cPanel, runbook release et
-  preuve staging.
+- Upstream : PHP, Node, Rust, `wasm-pack`, Chromium, curl et outils MySQL selon
+  la commande.
+- Downstream : développeurs, GitHub Actions, artefacts cPanel, runbook release
+  et preuve staging.
 
 ## Validation
 
@@ -62,10 +62,10 @@ CI, sans procédure implicite ni manipulation directe des données.
 - WASM ciblés : reconstruire chaque crate avec `wasm-pack build --target web`,
   puis lancer `node scripts/mesh-smoke.mjs` et `node scripts/hello-wasm-smoke.mjs`.
 
-## Décisions actées
+## Decisions on Record
 
 - Utiliser des DB et dossiers `mktemp` pour les tests locaux afin de préserver
-  toute donnée persistante.
+  (to preserve) toute donnée persistante.
 - Le contrat d'auth vérifie les réponses génériques, le plancher temporel, le
   hachage/expiration/usage unique des liens, HTTPS, l'absence de fuite et la
   révocation des sessions avec un faux SMTP loopback.
@@ -76,7 +76,7 @@ CI, sans procédure implicite ni manipulation directe des données.
 - Autoriser le réseau seulement dans les scripts nommés staging/MySQL/backup
   afin que la suite locale reste indépendante d'Internet.
 
-## Avant de modifier
+## Before Modifying
 
 - Lire le [document de reprise multi-WASM](../docs/multi-wasm-handover.md) avant
   d'étendre les gates navigateur, MySQL ou packaging de ce chantier.
@@ -85,7 +85,7 @@ CI, sans procédure implicite ni manipulation directe des données.
   explicitement fournis.
 - Mettre à jour le runbook si une commande opérateur change.
 
-## Interdits
+## Forbidden
 
 - Ne jamais embarquer docs, tests, `.git`, secrets, DB, dumps, logs ou fichiers
   clients dans l'artefact.

@@ -1,22 +1,22 @@
 # Données PHP locales
 
-## Rôle
+## Role
 
 Recevoir les données runtime privées du backend local: SQLite, configuration
 générée, lock d'installation et fichiers de bibliothèque.
 
-## Pourquoi ce module existe
+## Why This Module Exists
 
 Il isole les données mutables du code et du document root afin d'empêcher leur
 publication accidentelle.
 
-## Ne fait PAS
+## Does NOT Do
 
 - Ne contient pas de schéma source; celui-ci appartient aux migrations et à
   `../src/db.php`.
 - Ne fournit aucun asset directement au navigateur.
 
-## Interface publique
+## Public Interface
 
 - `nichoir.sqlite` : base locale/développement ignorée par Git.
 - `db-config.php` : configuration locale générée, ignorée par Git.
@@ -24,11 +24,11 @@ publication accidentelle.
 - `library/` : originaux et miniatures privés servis uniquement par les routes
   autorisées.
 
-## Dépendances
+## Dependencies
 
-- Amont : backend PHP, installateur et actions admin locales.
-- Aval : PDO SQLite en développement, routes bibliothèque et packaging privé
-  cPanel pour le dossier runtime vide.
+- Upstream : backend PHP, installateur et actions admin locales.
+- Downstream : PDO SQLite en développement, routes bibliothèque et packaging
+  privé cPanel pour le dossier runtime vide.
 
 ## Validation
 
@@ -38,20 +38,20 @@ publication accidentelle.
 - Aucun test ne doit utiliser une base persistante de ce dossier; les tests
   automatisés utilisent `/tmp`.
 
-## Décisions actées
+## Decisions on Record
 
-- Ignorer toutes les données runtime afin d'éviter de versionner des secrets ou
-  données clients.
+- Ignorer toutes les données runtime afin d'éviter (`to avoid`) de versionner
+  des secrets ou données clients.
 - Interdire SQLite en production afin de conserver un seul contrat de données
-  cPanel supporté.
+  cPanel supporté (`to preserve` un seul chemin opérationnel).
 
-## Avant de modifier
+## Before Modifying
 
 - Vérifier `.gitignore`, le builder d'artefact et les routes de fichiers privés.
 - Représenter toute évolution de structure dans une migration, jamais dans une
   base committée.
 
-## Interdits
+## Forbidden
 
 - Ne jamais commit une base, config, lock, dump, backup, original ou donnée
   client.

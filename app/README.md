@@ -1,16 +1,16 @@
 # Application navigateur
 
-## Rôle
+## Role
 
 Charger le module Rust/WASM, piloter le viewer Three.js et coordonner les
 interactions navigateur avec l'API PHP.
 
-## Pourquoi ce module existe
+## Why This Module Exists
 
 Il relie le moteur de fabrication local aux comptes et autorisations serveur
 sans envoyer les maillages lourds au backend.
 
-## Ne fait PAS
+## Does NOT Do
 
 - Ne décide pas des prix, crédits, entitlements ou permissions admin.
 - Ne possède pas la structure principale de l'atelier, rendue par
@@ -18,7 +18,7 @@ sans envoyer les maillages lourds au backend.
 - Ne persiste pas de bearer token de compte; l'identité vient du cookie PHP
   HttpOnly.
 
-## Interface publique
+## Public Interface
 
 - [`index.html`](index.html) : shell statique, CSP et chargement de
   `bootstrap.js`/`app.js`.
@@ -38,7 +38,7 @@ sans envoyer les maillages lourds au backend.
 - `preview_views` des éléments de bibliothèque : quatre URLs PNG sécurisées
   (`iso`, `front`, `top`, `side`), sans transfert de géométrie au navigateur.
 
-## Fichiers repères
+## Key Files
 
 - [`app.js`](app.js) : orchestration WASM, API, téléchargements, modales,
   bibliothèque et viewer.
@@ -51,11 +51,11 @@ sans envoyer les maillages lourds au backend.
   épinglé; provenance dans
   [`../docs/dependency-provenance.md`](../docs/dependency-provenance.md).
 
-## Dépendances
+## Dependencies
 
-- Amont : bindings de [`../wasm/`](../wasm/), API de
+- Upstream : bindings de [`../wasm/`](../wasm/), API de
   [`../server-php/`](../server-php/) et Three.js vendorié.
-- Aval : navigateur utilisateur et artefact construit par
+- Downstream : navigateur utilisateur et artefact construit par
   [`../scripts/build-cpanel-artifact.sh`](../scripts/build-cpanel-artifact.sh).
 
 ## Validation
@@ -66,31 +66,34 @@ sans envoyer les maillages lourds au backend.
 - Après une modification WASM : `(cd wasm && wasm-pack build --target web)`
   puis `node scripts/mesh-smoke.mjs`.
 
-## Décisions actées
+## Decisions on Record
 
-- Générer les fichiers dans le navigateur afin de garder la géométrie lourde
-  locale et de réduire la charge serveur.
+- Générer les fichiers dans le navigateur (to preserve) la géométrie lourde
+  locale et réduire la charge serveur.
 - Rendre les gros STL avec un LOD surfacique borné à 60 000 triangles dans la
   scène et 250 000 triangles dans l'aperçu d'import; le regroupement spatial
   conserve des surfaces continues et ne modifie pas le maillage d'export.
 - Descendre temporairement à 12 000 triangles pendant le déplacement des
   contrôles, puis restaurer le LOD détaillé après 180 ms d'inactivité.
-- Transférer les `ArrayBuffer` au Web Worker plutôt que construire des tableaux
-  de triangles, chaînes base64 et JSON complets sur le thread UI.
-- Utiliser des vues PNG multi-angles pour la bibliothèque publique afin de
-  montrer la forme sans livrer l'original payant ni une géométrie exploitable.
-- Garder PHP autoritaire pour la facturation afin de ne jamais faire confiance
-  à un coût ou un solde côté client.
+- Transférer les `ArrayBuffer` au Web Worker (to avoid) la construction de
+  tableaux de triangles, chaînes base64 et JSON complets sur le thread UI.
+- Utiliser des vues PNG multi-angles pour la bibliothèque publique (so that)
+  la forme reste visible sans livrer l'original payant ni une géométrie
+  exploitable.
+- Garder PHP autoritaire pour la facturation, because un coût ou un solde
+  côté client n'est jamais fiable.
 - Charger les produits/coûts depuis `/api/apps`; chaque autre client WASM porte
   son propre `data-app-id` enregistré côté PHP et partage le portefeuille.
 - Consommer l'autorisation avant `download()`; l'annuler si la génération ou la
-  validation locale échoue afin de libérer immédiatement la réservation.
-- Servir Three.js localement afin de garantir le packaging hors CDN et la CSP.
+  validation locale échoue (to ensure) la libération immédiate de la
+  réservation.
+- Servir Three.js localement (to ensure) un packaging hors CDN conforme à la
+  CSP.
 - Limiter les STL importés à 100 Mio/1 000 000 triangles, les exports binaires
   à 100 Mio et les ZIP à 50 Mio; ces plafonds protègent l'onglet même si le
   traitement reste entièrement local.
 
-## Avant de modifier
+## Before Modifying
 
 - Pour le portail ou le shell partagé, lire le
   [plan multi-WASM](../docs/multi-wasm-platform-plan.md) et son
@@ -103,7 +106,7 @@ sans envoyer les maillages lourds au backend.
   zéro admin après toute modification du flux de téléchargement.
 - Vérifier FR/EN, clavier et 320 px après tout changement d'interface.
 
-## Interdits
+## Forbidden
 
 - Ne jamais contourner `quote → authorize → generate → consume → download` pour un produit
   facturable.

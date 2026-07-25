@@ -1,16 +1,16 @@
 # Packaging Namecheap/cPanel
 
-## Rôle
+## Role
 
 Définir la disposition publique/privée et la configuration attendue pour
 déployer Nichoir sur PHP + MySQL/MariaDB avec des assets WASM précompilés.
 
-## Pourquoi ce module existe
+## Why This Module Exists
 
 Un hébergement partagé exige un artefact allowlist qui sépare strictement le
 webroot des sources, données, migrations, commandes et secrets.
 
-## Ne fait PAS
+## Does NOT Do
 
 - Ne compile pas Rust/WASM sur l'hôte.
 - N'inclut ni installateur, docs, tests, sources Rust, SQLite, dumps ni vraie
@@ -18,7 +18,7 @@ webroot des sources, données, migrations, commandes et secrets.
 - Ne remplace pas le runbook de
   [`../../docs/release-operations.md`](../../docs/release-operations.md).
 
-## Interface publique
+## Public Interface
 
 - [`public_html/index.php`](public_html/index.php) : wrapper qui fixe
   `NICHOIR_ENV=production`, charge la config privée et le front controller.
@@ -46,7 +46,7 @@ nichoir_private/
   logs/
 ```
 
-## Fichiers repères
+## Key Files
 
 - [`../../scripts/build-cpanel-artifact.sh`](../../scripts/build-cpanel-artifact.sh)
   : allowlist et scans de contenu interdit.
@@ -55,11 +55,11 @@ nichoir_private/
 - [`config/production.example.php`](config/production.example.php) : noms de
   variables supportés.
 
-## Dépendances
+## Dependencies
 
-- Amont : builds `wasm/pkg`/`hello-wasm/pkg`, clients navigateur, runtime PHP et config
-  privée fournie par l'opérateur.
-- Aval : Apache/cPanel, MySQL/MariaDB, cron de rétention, monitoring et
+- Upstream : builds `wasm/pkg`/`hello-wasm/pkg`, clients navigateur, runtime
+  PHP et config privée fournie par l'opérateur.
+- Downstream : Apache/cPanel, MySQL/MariaDB, cron de rétention, monitoring et
   navigateur sur un même origin.
 
 ## Validation
@@ -70,16 +70,18 @@ nichoir_private/
   `scripts/release-check.sh /tmp/nichoir-release-candidate`.
 - Staging réel : `scripts/verify-staging.sh https://staging.example.com`.
 
-## Décisions actées
+## Decisions on Record
 
-- Précompiler WASM afin de ne pas exiger Node/Rust sur l'hôte partagé.
-- Copier par allowlist afin qu'un nouveau fichier interne ne devienne pas public
-  par défaut.
-- Garder Three.js local afin de ne pas dépendre d'un CDN au runtime.
-- Exiger MySQL et un marqueur de schéma afin que la production échoue fermée si
-  la config ou la migration manque.
+- Précompiler WASM afin de ne pas exiger Node/Rust sur l'hôte partagé
+  (to avoid build toolchains on the shared host).
+- Copier par allowlist because un nouveau fichier interne ne doit pas devenir
+  public par défaut.
+- Garder Three.js local afin de ne pas dépendre d'un CDN au runtime
+  (to avoid a runtime CDN dependency).
+- Exiger MySQL et un marqueur de schéma to ensure la production échoue fermée
+  si la config ou la migration manque.
 
-## Avant de modifier
+## Before Modifying
 
 - Pour ajouter une app au packaging, suivre le
   [plan multi-WASM](../../docs/multi-wasm-platform-plan.md) et vérifier l'état
@@ -89,7 +91,7 @@ nichoir_private/
 - Vérifier que `production.example.php` contient les nouveaux noms sans secret.
 - Mettre à jour le runbook si l'ordre upload/migrate/switch change.
 
-## Interdits
+## Forbidden
 
 - Ne jamais copier la vraie `production.php`, une base, un dump, un log ou un
   original dans `public_html` ou l'artefact source.

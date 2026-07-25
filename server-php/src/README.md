@@ -1,24 +1,24 @@
 # Modules PHP runtime
 
-## Rôle
+## Role
 
 Implémenter les domaines chargés par le front controller dans un namespace PHP
 procédural partagé.
 
-## Pourquoi ce module existe
+## Why This Module Exists
 
 Il sépare base, identité, crédits, pages, bibliothèque, courrier, Stripe,
 administration et observabilité sans imposer un framework non disponible sur
 l'hébergement cible.
 
-## Ne fait PAS
+## Does NOT Do
 
 - Ne route pas directement les requêtes; le dispatch reste dans
   `../public/index.php`.
 - Ne contient pas les assets publics ni les données runtime.
 - Ne génère pas les fichiers de fabrication WASM.
 
-## Interface publique
+## Public Interface
 
 - `db()` / `run_migrations_for_pdo()` / `schema_require_current()` : connexion,
   évolution explicite et gate de release.
@@ -35,11 +35,10 @@ l'hébergement cible.
   et les actions admin.
 - `dev_signin.php` (`dev_signin_credentials()` / `dev_field_placeholder()` /
   `dev_signin_panel()`) : connexion locale avec bascule Utilisateur/Admin,
-  chargée par `helpers.php` hors production seulement et exclue de l'artefact
-  cPanel; valeurs surchargeables via `NICHOIR_DEV_USER_*` /
-  `NICHOIR_DEV_ADMIN_PASSWORD`.
+  chargée par `helpers.php` hors production et exclue de l'artefact cPanel;
+  surcharge via `NICHOIR_DEV_USER_*` / `NICHOIR_DEV_ADMIN_PASSWORD`.
 
-## Fichiers repères
+## Key Files
 
 - [`db.php`](db.php), [`auth.php`](auth.php), [`credits.php`](credits.php) :
   données, identité et politique commerciale.
@@ -55,26 +54,25 @@ l'hébergement cible.
 - [`retention.php`](retention.php) et [`logger.php`](logger.php) : nettoyage,
   logs et audit.
 
-## Dépendances
+## Dependencies
 
-- Amont : PDO SQLite/MySQL, configuration privée/env, SMTP, Stripe et stockage
-  filesystem privé.
-- Aval : `../public/index.php`, commandes `../bin/`, installateur, tests et
-  artefact cPanel.
+- Upstream : PDO SQLite/MySQL, configuration privée/env, SMTP, Stripe et
+  stockage filesystem privé.
+- Downstream : `../public/index.php`, commandes `../bin/`, installateur, tests
+  et artefact cPanel.
 
 ## Validation
 
-- Syntaxe :
-  `find server-php/src -name '*.php' -type f -print -exec php -l {} \;`.
+- Syntaxe : `find server-php/src -name '*.php' -type f -print -exec php -l {} \;`.
 - Contrats backend : `scripts/test-auth-security.sh`,
   `scripts/test-stripe-plan-credits.sh` et
   `scripts/test-library-preview-security.sh` depuis la racine.
 - Gate transversale : `NICHOIR_REQUIRE_BROWSER=1 scripts/test-all.sh`.
 
-## Décisions actées
+## Decisions on Record
 
-- `credits.php` possède la politique de produits afin d'éviter des coûts
-  divergents dans le front controller, JavaScript ou Rust.
+- `credits.php` possède la politique de produits afin d'éviter (to avoid) des
+  coûts divergents dans le front controller, JavaScript ou Rust.
 - Un utilisateur partage un portefeuille entre toutes les apps; chaque coût et
   entitlement reste identifié par le couple stable `(app_id, product_code)`.
 - Une autorisation réserve le crédit utilisable; annulation, expiration ou
@@ -87,9 +85,8 @@ l'hébergement cible.
   `script-src 'unsafe-inline'` sans migration JavaScript risquée.
 - Les logs utilisent des identifiants corrélables et des valeurs hachées afin
   de diagnostiquer sans conserver les secrets bruts.
-- Les jetons de récupération utilisent le même générateur cryptographique que
-  les sessions, sont hachés en base et revendiqués atomiquement avant tout
-  changement de mot de passe.
+- Les jetons de récupération partagent le générateur des sessions, sont hachés
+  en base et revendiqués atomiquement avant le changement de mot de passe.
 - Les identifiants de démonstration des pages de connexion ne s'affichent que
   hors production afin de ne rien exposer dans l'artefact.
 - Le back-office suit les conventions HIG actées (notices typées, redirections
@@ -97,7 +94,7 @@ l'hébergement cible.
   820 px, coquille compacte) documentées dans
   [`docs/admin-hig-remediation-plan.md`](../../docs/admin-hig-remediation-plan.md).
 
-## Avant de modifier
+## Before Modifying
 
 - Pour le registre, les pages ou le contrat commercial multi-WASM, lire le
   [plan de plateforme](../../docs/multi-wasm-platform-plan.md) et son
@@ -108,19 +105,16 @@ l'hébergement cible.
 - Invalider les liens de récupération lors de tout changement de mot de passe,
   courriel ou état du compte.
 - Documenter toute nouvelle clé de notice admin dans `admin_notice_message()`.
-- Rejouer le test spécialisé du domaine et le gate complet si plusieurs
-  modules sont couplés.
+- Rejouer le test du domaine, puis le gate complet si modules couplés.
 
-## Interdits
+## Forbidden
 
 - Ne jamais dupliquer le catalogue produit hors de `credits.php`.
 - Ne pas affaiblir CSRF, rate limits, expiration, revendication atomique ou
   idempotence pour faire passer un test.
 - Ne jamais logger, persister en clair ou placer dans la query string un jeton
   de récupération.
-- Ne pas rendre publique une valeur de configuration privée ou un chemin
-  d'original.
+- Ne pas exposer une valeur de configuration privée ou un chemin d'original.
 - Ne jamais rendre le panneau de connexion développement ou un identifiant de
   démonstration lorsque `NICHOIR_ENV=production`.
-- Ne pas transformer `pages.php` en nouveau module monolithique; il reste un
-  include de compatibilité.
+- `pages.php` reste un include de compatibilité, pas un module monolithique.

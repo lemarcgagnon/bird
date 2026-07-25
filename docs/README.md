@@ -1,23 +1,23 @@
 # Documentation du codebase
 
-## Rôle
+## Role
 
 Indexer les sources documentaires détaillées sans dupliquer les contrats stables
 des README voisins.
 
-## Pourquoi ce module existe
+## Why This Module Exists
 
 L'architecture, l'état de lancement, le refactoring et les opérations évoluent
 à des rythmes différents et nécessitent des propriétaires documentaires
 explicites.
 
-## Ne fait PAS
+## Does NOT Do
 
 - Ne remplace pas le code, les migrations ou les tests comme sources de vérité.
 - Ne transforme pas un audit historique en état courant.
 - Ne doit pas recopier les cartes de module maintenues dans les README locaux.
 
-## Interface publique
+## Public Interface
 
 - [`architecture.mmd`](architecture.mmd) : diagramme de l'architecture active.
 - [`launch-readiness-plan.md`](launch-readiness-plan.md) : tracker de lancement,
@@ -47,7 +47,7 @@ explicites.
   vérifiables et frontières anti-dérive de la remédiation HIG du back-office
   admin.
 
-## Fichiers repères
+## Key Files
 
 - [`launch-readiness-plan.md`](launch-readiness-plan.md) : état de préparation
   et seule source des gates ouvertes/fermées.
@@ -61,12 +61,12 @@ explicites.
 - [`multi-wasm-handover.md`](multi-wasm-handover.md) : seul propriétaire de
   l'avancement courant du chantier multi-WASM.
 
-## Dépendances
+## Dependencies
 
-- Amont : implémentation active, résultats des scripts, décisions produit et
+- Upstream : implémentation active, résultats des scripts, décisions produit et
   preuves d'hébergement.
-- Aval : reprise de travail, release owner, audits et README racine/sections qui
-  pointent vers ces documents.
+- Downstream : reprise de travail, release owner, audits et README
+  racine/sections qui pointent vers ces documents.
 
 ## Validation
 
@@ -76,22 +76,24 @@ explicites.
 - Les templates de preuve nécessitent une validation humaine/externe; aucun test
   local ne peut la fabriquer.
 
-## Décisions actées
+## Decisions on Record
 
-- Séparer les trackers des README afin que le contexte stable ne devienne pas
-  un journal de progression.
-- Donner l'ownership de l'état de lancement à un seul plan afin d'éviter des
-  pourcentages et blockers divergents.
+- Séparer les trackers des README afin d'éviter (to avoid) que le contexte
+  stable ne devienne un journal de progression.
+- Donner l'ownership de l'état de lancement à un seul plan because des
+  pourcentages et blockers divergents apparaissent dès que plusieurs documents
+  se le partagent.
 - Conserver les documents historiques seulement lorsqu'ils sont clairement
-  secondaires afin de préserver la traçabilité sans guider le produit actif.
+  secondaires afin de préserver (to preserve) la traçabilité sans guider le
+  produit actif.
 
-## Avant de modifier
+## Before Modifying
 
 - Vérifier le code/test cité et le README du module propriétaire.
 - Mettre à jour le tracker concerné plutôt qu'un autre document par proximité.
 - Vérifier chaque lien local après renommage.
 
-## Interdits
+## Forbidden
 
 - Ne pas présenter une checklist locale comme preuve SMTP, Stripe, TLS, hosting
   ou légale.

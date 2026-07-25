@@ -212,6 +212,7 @@ function render_client_profile_panel(?array $user): string
             <input type="hidden" name="user_id" value="' . $userId . '">
             ' . admin_client_context_inputs('profile') . '
             <label><span>Nouveau mot de passe</span><input type="password" name="password" minlength="8" required></label>
+            <label class="checkbox-label"><input type="checkbox" required> Je confirme: toutes les sessions du client seront revoquees</label>
             <button type="submit">Reset mot de passe</button>
           </form>
           <form method="post" action="' . h(admin_base_path()) . '">
@@ -220,7 +221,7 @@ function render_client_profile_panel(?array $user): string
             <input type="hidden" name="user_id" value="' . $userId . '">
             ' . admin_client_context_inputs('profile') . '
             <input type="hidden" name="status" value="' . h($nextStatus) . '">
-            <button type="submit">' . h($nextLabel) . '</button>
+            <button type="submit" class="secondary">' . h($nextLabel) . '</button>
           </form>
           <form class="span-all danger-form" method="post" action="' . h(admin_base_path()) . '">
             ' . admin_csrf_input() . '
@@ -844,10 +845,11 @@ function render_admin_library_panel(PDO $pdo): string
                     <button type="submit">Enregistrer</button>
                   </form>
                   ' . $thumbnailActions . '
-                  <form class="inline-form library-item-archive-form danger-form" method="post" action="' . h(admin_base_path()) . '" onsubmit="return confirm(\'Archiver ce fichier et supprimer l original prive ? L historique comptable sera conserve.\');">
+                  <form class="inline-form library-item-archive-form danger-form" method="post" action="' . h(admin_base_path()) . '">
                     ' . admin_csrf_input() . '
                     <input type="hidden" name="action" value="archive_library_item">
                     <input type="hidden" name="library_item_id" value="' . $itemId . '">
+                    <label class="checkbox-label"><input type="checkbox" required> Je confirme l archivage: l original prive sera supprime, l historique comptable conserve</label>
                     <button type="submit">Archiver fichier</button>
                   </form>
                   <p class="control-note">' . h((string) $item['original_filename']) . ' · ' . h(admin_format_bytes((int) $item['file_size_bytes'])) . '</p>

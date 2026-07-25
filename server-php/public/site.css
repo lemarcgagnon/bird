@@ -1800,7 +1800,7 @@ textarea {
 
 button {
   padding: 0 14px;
-  background: var(--accent);
+  background: var(--accent-strong);
   color: #fffaf1;
   cursor: pointer;
 }

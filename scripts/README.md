@@ -30,6 +30,9 @@ CI, sans procédure implicite ni manipulation directe des données.
   [`test-backup-restore-mysql.sh`](test-backup-restore-mysql.sh) : intégrations
   MySQL qui exigent des variables de base jetable.
 - [`build-cpanel-artifact.sh`](build-cpanel-artifact.sh) : builder allowlist.
+- [`build-wasm.sh`](build-wasm.sh) : build `wasm-pack` des deux crates, puis
+  retrait des `pkg/README.md` copiés (liens relatifs cassés depuis `pkg/`) et
+  restauration du `hello-wasm/pkg/.gitignore` curé écrasé par wasm-pack.
 - [`release-check.sh`](release-check.sh) : tests, artefact et manifeste SHA-256.
 - [`verify-staging.sh`](verify-staging.sh) : vérification réseau explicite d'un
   origin HTTPS production/MySQL.
@@ -59,7 +62,7 @@ CI, sans procédure implicite ni manipulation directe des données.
 - Gate canonique : `NICHOIR_REQUIRE_BROWSER=1 scripts/test-all.sh`.
 - Syntaxe des wrappers :
   `while IFS= read -r f; do bash -n "$f"; done < <(find scripts -maxdepth 1 -name '*.sh' -type f -print)`.
-- WASM ciblés : reconstruire chaque crate avec `wasm-pack build --target web`,
+- WASM ciblés : reconstruire les deux crates avec `scripts/build-wasm.sh`,
   puis lancer `node scripts/mesh-smoke.mjs` et `node scripts/hello-wasm-smoke.mjs`.
 
 ## Decisions on Record

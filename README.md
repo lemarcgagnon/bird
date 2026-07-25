@@ -126,11 +126,10 @@ HttpOnly/SameSite et SMTP pour l'activation/récupération à usage unique.
 
 Préparer PHP/PDO, Node, Rust/Cargo, `wasm-pack`, Chromium et, selon le test, les
 outils MySQL. Le dépôt ne fournit pas d'installateur local pour cet outillage.
-Construire les deux WASM, puis lancer les deux serveurs dans des terminaux distincts :
+Construire les deux WASM, puis lancer les deux serveurs distincts :
 
 ```bash
-(cd wasm && wasm-pack build --target web)
-(cd hello-wasm && wasm-pack build --target web)
+scripts/build-wasm.sh
 php -d upload_max_filesize=25M -d post_max_size=64M \
   -S 127.0.0.1:8021 -t server-php/public server-php/public/index.php
 php -S 127.0.0.1:8016 -t .

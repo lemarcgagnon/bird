@@ -199,6 +199,11 @@ function page_response(string $title, string $body, string $active = '', int $st
         if (modal) {
           const close = modal.querySelector("[data-modal-close]");
           if (close) close.focus();
+          modal.addEventListener("click", (event) => {
+            if (event.target === modal && modal.dataset.closeUrl) {
+              window.location.href = modal.dataset.closeUrl;
+            }
+          });
           document.addEventListener("keydown", (event) => {
             if (event.key === "Escape" && modal.dataset.closeUrl) {
               window.location.href = modal.dataset.closeUrl;
@@ -222,7 +227,13 @@ function page_response(string $title, string $body, string $active = '', int $st
         document.querySelectorAll(".table-wrap").forEach((wrap, index) => {
           wrap.setAttribute("role", "region");
           wrap.setAttribute("tabindex", "0");
-          if (!wrap.hasAttribute("aria-label")) wrap.setAttribute("aria-label", `Scrollable data table ${index + 1}`);
+          if (!wrap.hasAttribute("aria-label")) {
+            const section = wrap.closest("section");
+            const heading = section ? section.querySelector("h2, h3") : null;
+            const title = heading ? heading.textContent.trim() : "";
+            const fallback = document.documentElement.lang === "en" ? `Scrollable data table ${index + 1}` : `Tableau de donnees ${index + 1}`;
+            wrap.setAttribute("aria-label", title !== "" ? title : fallback);
+          }
         });
 
         const welcomeBirdStorageKey = "nichoir_welcome_bird_played_v1";

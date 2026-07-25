@@ -34,6 +34,7 @@ a:focus-visible,
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
+summary:focus-visible,
 textarea:focus-visible,
 [role="tab"]:focus-visible {
   outline: 3px solid color-mix(in srgb, var(--accent) 72%, white);
@@ -2081,6 +2082,10 @@ button {
   align-items: end;
 }
 
+.ticket-admin-forms form:first-child {
+  grid-column: 1 / -1;
+}
+
 .selected-row {
   background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
@@ -2645,6 +2650,7 @@ select,
 textarea,
 .button-link,
 .tab-nav a,
+.compact-link,
 .modal-tab-nav button,
 .library-viewer-toolbar button {
   min-height: 44px;

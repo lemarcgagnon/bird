@@ -112,7 +112,8 @@ function render_user_directory(PDO $pdo): string
     $rows = '';
     foreach ($stmt->fetchAll() as $user) {
         $href = admin_client_modal_url((int) $user['id'], 'admin-clients', 'profile');
-        $rows .= '<tr><td><a href="' . h($href) . '">' . (int) $user['id'] . '</a></td><td><a href="' . h($href) . '">' . h((string) $user['email']) . '</a></td><td>' . h((string) $user['display_name']) . '</td><td>' . (int) $user['credits'] . '</td><td>' . h((string) $user['subscription_status']) . '</td><td>' . h((string) ($user['status'] ?? 'active')) . '</td><td>' . h((string) $user['created_at']) . '</td><td><a href="' . h($href) . '">Ouvrir</a></td></tr>';
+        $status = (string) ($user['status'] ?? 'active');
+        $rows .= '<tr><td><a href="' . h($href) . '">' . (int) $user['id'] . '</a></td><td><a href="' . h($href) . '">' . h((string) $user['email']) . '</a></td><td>' . h((string) $user['display_name']) . '</td><td>' . (int) $user['credits'] . '</td><td><span class="status-pill">' . h((string) $user['subscription_status']) . '</span></td><td><span class="status-pill status-' . h($status) . '">' . h($status) . '</span></td><td>' . h((string) $user['created_at']) . '</td><td><a href="' . h($href) . '">Ouvrir</a></td></tr>';
     }
     $rows = $rows ?: '<tr><td colspan="8">Aucun utilisateur trouve.</td></tr>';
 
@@ -151,7 +152,7 @@ function render_open_tickets_panel(PDO $pdo): string
     foreach ($stmt->fetchAll() as $ticket) {
         $href = admin_redirect_url(['ticket_id' => (int) $ticket['id']]) . '#admin-support';
         $clientHref = admin_client_modal_url((int) $ticket['user_id'], 'admin-support', 'profile');
-        $rows .= '<tr><td><a href="' . h($href) . '">#' . (int) $ticket['id'] . '</a></td><td><a href="' . h($clientHref) . '">' . h((string) $ticket['email']) . '</a></td><td>' . h((string) $ticket['subject']) . '</td><td>' . h((string) $ticket['priority']) . '</td><td>' . h((string) $ticket['updated_at']) . '</td><td><a class="secondary compact-link" href="' . h($href) . '">Ouvrir et repondre</a></td></tr>';
+        $rows .= '<tr><td><a href="' . h($href) . '">#' . (int) $ticket['id'] . '</a></td><td><a href="' . h($clientHref) . '">' . h((string) $ticket['email']) . '</a></td><td>' . h((string) $ticket['subject']) . '</td><td><span class="status-pill">' . h((string) $ticket['priority']) . '</span></td><td>' . h((string) $ticket['updated_at']) . '</td><td><a class="secondary compact-link" href="' . h($href) . '">Ouvrir et repondre</a></td></tr>';
     }
     $rows = $rows ?: '<tr><td colspan="6">Aucun ticket ouvert.</td></tr>';
 
@@ -732,7 +733,7 @@ function render_database_settings_panel(): string
           <label><span>Mot de passe</span><input type="password" name="mysql_password" autocomplete="new-password" placeholder="' . h($passwordNote) . '"></label>
           <label><span>Charset</span><input type="text" name="mysql_charset" value="' . h((string) $config['mysql_charset']) . '"></label>
           <div class="form-actions span-all">
-            <button type="submit" name="action" value="test_database_settings">Tester connexion</button>
+            <button type="submit" name="action" value="test_database_settings" class="secondary">Tester connexion</button>
             <button type="submit" name="action" value="update_database_settings">Enregistrer DB</button>
           </div>
         </form>

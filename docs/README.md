@@ -43,6 +43,9 @@ explicites.
 - `refactoring-*.md` : plan, contrat de non-régression, smoke, journal et reprise.
 - [`hig-ux-audit-2026-06-23.md`](hig-ux-audit-2026-06-23.md) : audit UX/HIG de
   référence.
+- [`admin-hig-remediation-plan.md`](admin-hig-remediation-plan.md) : lots
+  vérifiables et frontières anti-dérive de la remédiation HIG du back-office
+  admin.
 
 ## Fichiers repères
 

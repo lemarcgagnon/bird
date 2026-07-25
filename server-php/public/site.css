@@ -1677,6 +1677,31 @@ article strong,
   text-transform: uppercase;
 }
 
+/* Compact admin shell: keeps the shared header/footer but tightens the
+   back-office title and turns the metrics into a dense KPI strip. */
+.page-title-compact h1 {
+  font-size: clamp(30px, 4vw, 44px);
+}
+
+.page-title-compact p {
+  font-size: 15px;
+}
+
+.metrics-compact {
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.metrics-compact div,
+.metrics-compact a {
+  padding: 10px 12px;
+}
+
+.metrics-compact strong {
+  font-size: 20px;
+}
+
 .table-wrap {
   overflow-x: auto;
 }

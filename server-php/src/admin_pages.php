@@ -1449,7 +1449,7 @@ function render_admin_page(): void
     }
 
     page_response('Admin', '
-	      <section class="page-title">
+	      <section class="page-title page-title-compact">
 	        <p class="eyebrow">Back-office</p>
 	        <h1>Admin</h1>
 	        <p>Session admin active. Les actions sensibles exigent un jeton CSRF.</p>
@@ -1459,7 +1459,7 @@ function render_admin_page(): void
 	        </form>
 	      </section>
       ' . ($notice !== '' ? '<p class="notice ' . admin_notice_tone($notice) . '" role="' . (admin_notice_tone($notice) === 'danger' ? 'alert' : 'status') . '">' . h(admin_notice_message($notice)) . '</p>' : '') . '
-      <section class="metrics">
+      <section class="metrics metrics-compact">
         <div><span>Clients</span><strong>' . $summary['users'] . '</strong></div>
         <div><span>Credits totaux</span><strong>' . $summary['credits'] . '</strong></div>
         <div><span>Exports demandes</span><strong>' . $summary['exports'] . '</strong></div>

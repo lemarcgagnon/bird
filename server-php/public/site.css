@@ -2674,6 +2674,64 @@ textarea,
     min-width: 680px;
   }
 
+  .table-cards {
+    overflow-x: visible;
+  }
+
+  .table-cards table {
+    min-width: 0;
+  }
+
+  .table-cards thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .table-cards tbody,
+  .table-cards tr,
+  .table-cards td {
+    display: block;
+  }
+
+  .table-cards tr {
+    margin-bottom: 10px;
+    padding: 6px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel);
+  }
+
+  .table-cards td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 0;
+    border-bottom: 0;
+  }
+
+  .table-cards td a,
+  .table-cards td span {
+    overflow-wrap: anywhere;
+  }
+
+  .table-cards td::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 800;
+    text-transform: uppercase;
+  }
+
+  .table-cards td:not([data-label])::before {
+    content: none;
+  }
+
   .library-user-preview-modal,
   .library-thumbnail-modal {
     align-items: end;

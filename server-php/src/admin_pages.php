@@ -113,7 +113,7 @@ function render_user_directory(PDO $pdo): string
     foreach ($stmt->fetchAll() as $user) {
         $href = admin_client_modal_url((int) $user['id'], 'admin-clients', 'profile');
         $status = (string) ($user['status'] ?? 'active');
-        $rows .= '<tr><td><a href="' . h($href) . '">' . (int) $user['id'] . '</a></td><td><a href="' . h($href) . '">' . h((string) $user['email']) . '</a></td><td>' . h((string) $user['display_name']) . '</td><td>' . (int) $user['credits'] . '</td><td><span class="status-pill">' . h((string) $user['subscription_status']) . '</span></td><td><span class="status-pill status-' . h($status) . '">' . h($status) . '</span></td><td>' . h((string) $user['created_at']) . '</td><td><a href="' . h($href) . '">Ouvrir</a></td></tr>';
+        $rows .= '<tr><td data-label="ID"><a href="' . h($href) . '">' . (int) $user['id'] . '</a></td><td data-label="Courriel"><a href="' . h($href) . '">' . h((string) $user['email']) . '</a></td><td data-label="Nom">' . h((string) $user['display_name']) . '</td><td data-label="Credits">' . (int) $user['credits'] . '</td><td data-label="Abonnement"><span class="status-pill">' . h((string) $user['subscription_status']) . '</span></td><td data-label="Statut"><span class="status-pill status-' . h($status) . '">' . h($status) . '</span></td><td data-label="Cree">' . h((string) $user['created_at']) . '</td><td><a href="' . h($href) . '">Ouvrir</a></td></tr>';
     }
     $rows = $rows ?: '<tr><td colspan="8">Aucun utilisateur trouve.</td></tr>';
 
@@ -132,7 +132,7 @@ function render_user_directory(PDO $pdo): string
           <button type="submit">Filtrer</button>
         </form>
         <p class="directory-count">' . $start . '-' . $end . ' sur ' . $total . ' utilisateur(s)</p>
-        <div class="table-wrap"><table><thead><tr><th>ID</th><th>Courriel</th><th>Nom</th><th>Credits</th><th>Abonnement</th><th>Statut</th><th>Cree</th><th></th></tr></thead><tbody>' . $rows . '</tbody></table></div>
+        <div class="table-wrap table-cards"><table><thead><tr><th>ID</th><th>Courriel</th><th>Nom</th><th>Credits</th><th>Abonnement</th><th>Statut</th><th>Cree</th><th></th></tr></thead><tbody>' . $rows . '</tbody></table></div>
         <div class="pagination">' . $prev . $next . '</div>
       </section>
     ';
@@ -152,7 +152,7 @@ function render_open_tickets_panel(PDO $pdo): string
     foreach ($stmt->fetchAll() as $ticket) {
         $href = admin_redirect_url(['ticket_id' => (int) $ticket['id']]) . '#admin-support';
         $clientHref = admin_client_modal_url((int) $ticket['user_id'], 'admin-support', 'profile');
-        $rows .= '<tr><td><a href="' . h($href) . '">#' . (int) $ticket['id'] . '</a></td><td><a href="' . h($clientHref) . '">' . h((string) $ticket['email']) . '</a></td><td>' . h((string) $ticket['subject']) . '</td><td><span class="status-pill">' . h((string) $ticket['priority']) . '</span></td><td>' . h((string) $ticket['updated_at']) . '</td><td><a class="secondary compact-link" href="' . h($href) . '">Ouvrir et repondre</a></td></tr>';
+        $rows .= '<tr><td data-label="ID"><a href="' . h($href) . '">#' . (int) $ticket['id'] . '</a></td><td data-label="Client"><a href="' . h($clientHref) . '">' . h((string) $ticket['email']) . '</a></td><td data-label="Sujet">' . h((string) $ticket['subject']) . '</td><td data-label="Priorite"><span class="status-pill">' . h((string) $ticket['priority']) . '</span></td><td data-label="MAJ">' . h((string) $ticket['updated_at']) . '</td><td><a class="secondary compact-link" href="' . h($href) . '">Ouvrir et repondre</a></td></tr>';
     }
     $rows = $rows ?: '<tr><td colspan="6">Aucun ticket ouvert.</td></tr>';
 
@@ -165,7 +165,7 @@ function render_open_tickets_panel(PDO $pdo): string
           </div>
           <span class="section-hint">Ouvre un ticket pour voir le fil complet et repondre au client.</span>
         </div>
-        <div class="table-wrap"><table><thead><tr><th>ID</th><th>Client</th><th>Sujet</th><th>Priorite</th><th>MAJ</th><th></th></tr></thead><tbody>' . $rows . '</tbody></table></div>
+        <div class="table-wrap table-cards"><table><thead><tr><th>ID</th><th>Client</th><th>Sujet</th><th>Priorite</th><th>MAJ</th><th></th></tr></thead><tbody>' . $rows . '</tbody></table></div>
       </section>
     ';
 }

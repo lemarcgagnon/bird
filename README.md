@@ -196,4 +196,5 @@ refuse docs, tests, Rust, installateur, secrets et données runtime.
   [`scripts/build-cpanel-artifact.sh`](scripts/build-cpanel-artifact.sh),
   [`docs/release-operations.md`](docs/release-operations.md).
 - État : [`docs/launch-readiness-plan.md`](docs/launch-readiness-plan.md) et [`docs/multi-wasm-handover.md`](docs/multi-wasm-handover.md); contrats : [`docs/credit-accounting-remediation-plan.md`](docs/credit-accounting-remediation-plan.md) et [`docs/multi-wasm-platform-plan.md`](docs/multi-wasm-platform-plan.md);
-  récupération : [`docs/password-recovery-security-audit.md`](docs/password-recovery-security-audit.md).
+  récupération : [`docs/password-recovery-security-audit.md`](docs/password-recovery-security-audit.md);
+  back-office : [`docs/admin-hig-remediation-plan.md`](docs/admin-hig-remediation-plan.md).

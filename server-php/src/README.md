@@ -92,6 +92,10 @@ l'hébergement cible.
   changement de mot de passe.
 - Les identifiants de démonstration des pages de connexion ne s'affichent que
   hors production afin de ne rien exposer dans l'artefact.
+- Le back-office suit les conventions HIG actées (notices typées, redirections
+  avec contexte conservé, confirmations natives, tableaux en cartes sous
+  820 px, coquille compacte) documentées dans
+  [`docs/admin-hig-remediation-plan.md`](../../docs/admin-hig-remediation-plan.md).
 
 ## Avant de modifier
 
